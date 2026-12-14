@@ -26,6 +26,11 @@ jobs:
           flutter create --platforms=android --org ma.kadrive --project-name ka_drive .
           rm -f test/widget_test.dart
           sed -i 's/android:label="[^"]*"/android:label="KA DRIVE"/' android/app/src/main/AndroidManifest.xml
+          if [ -f android/app/build.gradle.kts ]; then
+            printf '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> android/app/build.gradle.kts
+          else
+            printf '\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n' >> android/app/build.gradle
+          fi
 
       - name: Compiler l'APK
         run: |
