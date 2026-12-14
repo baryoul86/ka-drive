@@ -1,0 +1,138 @@
+import 'package:flutter/material.dart';
+
+import 'i18n.dart';
+import 'tarifs.dart';
+import 'theme.dart';
+
+/// 7 · Admin · Tarifs (démo : réglages gardés en mémoire tant que l'app est ouverte)
+class AdminScreen extends StatefulWidget {
+  const AdminScreen({super.key});
+  @override
+  State<AdminScreen> createState() => _AdminScreenState();
+}
+
+class _AdminScreenState extends State<AdminScreen> {
+  final t = Tarifs.instance;
+  String city = 'casablanca';
+  late final Map<String, TextEditingController> c;
+
+  @override
+  void initState() {
+    super.initState();
+    c = {
+      'base': TextEditingController(),
+      'perKm': TextEditingController(),
+      'discount': TextEditingController(text: _n(t.discount)),
+      'min': TextEditingController(text: _n(t.absoluteMin)),
+      'night': TextEditingController(text: _n(t.nightSurcharge * 100)),
+      'commission': TextEditingController(text: _n(t.commission * 100)),
+    };
+    _loadCity();
+  }
+
+  String _n(double v) => (v == v.roundToDouble() ? v.toInt().toString() : v.toString()).replaceAll('.', ',');
+  double _p(String k, double fallback) => double.tryParse(c[k]!.text.replaceAll(',', '.')) ?? fallback;
+
+  void _loadCity() {
+    c['base']!.text = _n(t.cities[city]!.base);
+    c['perKm']!.text = _n(t.cities[city]!.perKm);
+  }
+
+  @override
+  void dispose() {
+    for (final x in c.values) {
+      x.dispose();
+    }
+    super.dispose();
+  }
+
+  void _save() {
+    t.update((t) {
+      final ct = t.cities[city]!;
+      ct.base = _p('base', ct.base);
+      ct.perKm = _p('perKm', ct.perKm);
+      t.discount = _p('discount', t.discount);
+      t.absoluteMin = _p('min', t.absoluteMin);
+      t.nightSurcharge = _p('night', t.nightSurcharge * 100) / 100;
+      t.commission = _p('commission', t.commission * 100) / 100;
+    });
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('saved'))));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final day = DateTime(2026, 1, 1, 12);
+    final taxi = t.taxiPrice(city, 5, at: day);
+    final minP = t.minPrice(city, 5, at: day);
+    return Scaffold(
+      appBar: AppBar(title: Text(tr('admin'))),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'casablanca', label: Text('Casablanca')),
+              ButtonSegment(value: 'rabat', label: Text('Rabat')),
+            ],
+            selected: {city},
+            onSelectionChanged: (s) => setState(() {
+              city = s.first;
+              _loadCity();
+            }),
+          ),
+          const SizedBox(height: 14),
+          _row('base', tr('base'), 'MAD'),
+          _row('perKm', tr('per_km'), 'MAD'),
+          _row('discount', tr('discount'), 'MAD'),
+          _row('min', tr('abs_min'), 'MAD'),
+          _row('night', tr('night_s'), '%'),
+          _row('commission', tr('commission'), '%'),
+          const SizedBox(height: 8),
+          KCard(
+            goldEdge: true,
+            padding: const EdgeInsets.all(16),
+            child: Column(children: [
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(tr('simulation'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1, color: KA.muted)),
+              ),
+              const SizedBox(height: 10),
+              _line(tr('taxi'), mad(taxi)),
+              _line(tr('discount'), '− ${mad(t.discount)}'),
+              const Divider(color: Color(0xFF2A2A2A)),
+              _line(tr('min_client'), mad(minP), strong: true),
+            ]),
+          ),
+          const SizedBox(height: 20),
+          GoldButton(label: tr('save'), onPressed: _save),
+        ]),
+      ),
+    );
+  }
+
+  Widget _row(String key, String label, String unit) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TextField(
+          controller: c[key],
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          style: const TextStyle(fontWeight: FontWeight.w800, color: KA.goldLight),
+          decoration: InputDecoration(
+            labelText: label,
+            suffixText: unit,
+            filled: true,
+            fillColor: KA.surface,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+          ),
+        ),
+      );
+
+  Widget _line(String a, String b, {bool strong = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Text(a, style: TextStyle(color: strong ? KA.text : KA.muted, fontWeight: strong ? FontWeight.w800 : FontWeight.w400)),
+          const Spacer(),
+          Text(b, style: TextStyle(color: strong ? KA.goldLight : KA.text, fontWeight: strong ? FontWeight.w800 : FontWeight.w400)),
+        ]),
+      );
+}
