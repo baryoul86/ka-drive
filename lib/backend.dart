@@ -257,4 +257,44 @@ class Backend {
       .eq('status', 'completed')
       .order('completed_at', ascending: false)
       .limit(100));
+
+  // ---------- Administration ----------
+
+  static bool isAdminCached = false;
+
+  static Future<bool> checkAdmin() async {
+    if (!ready || user == null) return isAdminCached = false;
+    try {
+      isAdminCached = (await db.rpc('is_admin')) == true;
+    } catch (_) {
+      isAdminCached = false;
+    }
+    return isAdminCached;
+  }
+
+  static Future<List<Map<String, dynamic>>> adminUsers() async => List<Map<String, dynamic>>.from(
+      await db.from('profiles').select().order('created_at', ascending: false).limit(1000));
+
+  static Future<void> adminSetStatus(String userId, String status) async {
+    await db.rpc('admin_set_status', params: {'p_user': userId, 'p_status': status});
+  }
+
+  /// Nombre de courses terminées d'un utilisateur (passager ou chauffeur).
+  static Future<int> adminRideCount(String userId) async {
+    final rows = await db
+        .from('rides')
+        .select('id')
+        .eq('status', 'completed')
+        .or('passenger_id.eq.$userId,driver_id.eq.$userId');
+    return rows.length;
+  }
+
+  /// Lien temporaire (1 h) vers une photo privée.
+  static Future<String?> photoUrl(String path) async {
+    try {
+      return await db.storage.from('documents').createSignedUrl(path, 3600);
+    } catch (_) {
+      return null;
+    }
+  }
 }

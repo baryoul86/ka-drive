@@ -1,0 +1,3 @@
+-- Voir la migration « admin_users_blocking » appliquée sur le projet Ka-drive :
+-- statut 'blocked', lecture des profils/photos/courses par l'administrateur,
+-- fonction admin_set_status, blocage des courses/offres/position pour un compte bloqué.

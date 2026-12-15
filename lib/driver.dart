@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'admin_users.dart';
 import 'backend.dart';
 import 'geo.dart';
 import 'i18n.dart';
@@ -154,6 +155,12 @@ class _DriverHomeState extends State<DriverHome> {
           Text(Profile.instance.firstName),
         ]),
         actions: [
+          if (Backend.isAdminCached)
+            IconButton(
+              tooltip: tr('admin_space'),
+              icon: const Icon(Icons.admin_panel_settings_outlined, color: KA.gold),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminHome())),
+            ),
           IconButton(
             tooltip: tr('earnings'),
             icon: const Icon(Icons.account_balance_wallet_outlined, color: KA.gold),

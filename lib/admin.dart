@@ -7,7 +7,8 @@ import 'theme.dart';
 
 /// 7 · Admin · Tarifs (démo : réglages gardés en mémoire tant que l'app est ouverte)
 class AdminScreen extends StatefulWidget {
-  const AdminScreen({super.key});
+  final bool embedded;
+  const AdminScreen({super.key, this.embedded = false});
   @override
   State<AdminScreen> createState() => _AdminScreenState();
 }
@@ -88,10 +89,8 @@ class _AdminScreenState extends State<AdminScreen> {
     final day = DateTime(2026, 1, 1, 12);
     final taxi = t.taxiPrice(city, 5, at: day);
     final minP = t.minPrice(city, 5, at: day);
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('admin'))),
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
+    final body = SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 24), children: [
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(value: 'casablanca', label: Text('Casablanca')),
@@ -131,8 +130,9 @@ class _AdminScreenState extends State<AdminScreen> {
           const SizedBox(height: 20),
           GoldButton(label: tr('save'), onPressed: _save),
         ]),
-      ),
-    );
+      );
+    if (widget.embedded) return body;
+    return Scaffold(appBar: AppBar(title: Text(tr('admin'))), body: body);
   }
 
   Widget _row(String key, String label, String unit) => Padding(

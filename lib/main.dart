@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'admin.dart';
+import 'admin_users.dart';
 import 'backend.dart';
 import 'driver.dart';
 import 'i18n.dart';
@@ -87,14 +87,7 @@ class RoleScreen extends StatelessWidget {
     void go(Role r) => Navigator.push(context, MaterialPageRoute(builder: (_) => LoginScreen(role: r)));
     return Scaffold(
       appBar: AppBar(
-        actions: [
-          IconButton(
-            tooltip: tr('admin'),
-            icon: const Icon(Icons.admin_panel_settings_outlined, color: KA.muted),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminScreen())),
-          ),
-          const LangPicker(),
-        ],
+        actions: const [LangPicker()],
       ),
       body: SafeArea(
         child: Padding(
@@ -127,6 +120,8 @@ Future<Widget?> homeForSavedUser() async {
     return null;
   }
   if (profile == null) return null;
+  if (profile['status'] == 'blocked') return const BlockedScreen();
+  await Backend.checkAdmin();
   final driver = profile['role'] == 'driver';
   final p = Profile.instance
     ..role = driver ? Role.driver : Role.passenger

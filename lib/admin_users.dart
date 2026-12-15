@@ -1,0 +1,420 @@
+import 'package:flutter/material.dart';
+
+import 'admin.dart';
+import 'backend.dart';
+import 'i18n.dart';
+import 'register.dart';
+import 'theme.dart';
+
+/// Espace administrateur : utilisateurs + tarifs.
+class AdminHome extends StatelessWidget {
+  const AdminHome({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(tr('admin_space')),
+          bottom: TabBar(
+            indicatorColor: KA.gold,
+            labelColor: KA.goldLight,
+            unselectedLabelColor: KA.muted,
+            tabs: [Tab(text: tr('users')), Tab(text: tr('fares'))],
+          ),
+        ),
+        body: const TabBarView(children: [UsersTab(), AdminScreen(embedded: true)]),
+      ),
+    );
+  }
+}
+
+Color statusColor(String s) => switch (s) {
+      'approved' => const Color(0xFF6FCF97),
+      'blocked' => KA.danger,
+      'rejected' => KA.danger,
+      _ => KA.gold,
+    };
+
+String statusLabel(String s) => tr('st_$s');
+
+/// Liste des inscrits, avec recherche et filtres.
+class UsersTab extends StatefulWidget {
+  const UsersTab({super.key});
+  @override
+  State<UsersTab> createState() => _UsersTabState();
+}
+
+class _UsersTabState extends State<UsersTab> {
+  List<Map<String, dynamic>> users = [];
+  bool loading = true;
+  String filter = 'all';
+  String query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final u = await Backend.adminUsers();
+      if (mounted) setState(() => users = u);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = query.toLowerCase();
+    final list = users.where((u) {
+      final ok = switch (filter) {
+        'passenger' => u['role'] == 'passenger',
+        'driver' => u['role'] == 'driver',
+        'pending' => u['role'] == 'driver' && u['status'] == 'pending',
+        'blocked' => u['status'] == 'blocked',
+        _ => true,
+      };
+      if (!ok) return false;
+      if (q.isEmpty) return true;
+      return '${u['full_name']} ${u['phone']} ${u['city']} ${u['plate'] ?? ''}'.toLowerCase().contains(q);
+    }).toList();
+    final drivers = users.where((u) => u['role'] == 'driver').length;
+    final blocked = users.where((u) => u['status'] == 'blocked').length;
+    final filters = {
+      'all': tr('f_all'),
+      'passenger': tr('f_passengers'),
+      'driver': tr('f_drivers'),
+      'pending': tr('f_pending'),
+      'blocked': tr('f_blocked'),
+    };
+    return RefreshIndicator(
+      color: KA.gold,
+      onRefresh: _load,
+      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+        Row(children: [
+          _stat(tr('users'), '${users.length}'),
+          const SizedBox(width: 8),
+          _stat(tr('f_drivers'), '$drivers'),
+          const SizedBox(width: 8),
+          _stat(tr('f_blocked'), '$blocked'),
+        ]),
+        const SizedBox(height: 12),
+        TextField(
+          onChanged: (v) => setState(() => query = v),
+          decoration: InputDecoration(
+            hintText: tr('search_user'),
+            prefixIcon: const Icon(Icons.search, color: KA.gold),
+            filled: true,
+            fillColor: KA.surface2,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+          ),
+        ),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: filters.entries
+                .map((e) => Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: ChoiceChip(
+                        label: Text(e.value),
+                        selected: filter == e.key,
+                        selectedColor: KA.goldBorder,
+                        onSelected: (_) => setState(() => filter = e.key),
+                      ),
+                    ))
+                .toList(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (loading)
+          const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: KA.gold)))
+        else if (list.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(40),
+            child: Text(tr('no_users'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted)),
+          )
+        else
+          ...list.map((u) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: UserTile(
+                  user: u,
+                  onTap: () async {
+                    await Navigator.push(context, MaterialPageRoute(builder: (_) => UserDetailScreen(user: u)));
+                    _load();
+                  },
+                ),
+              )),
+      ]),
+    );
+  }
+
+  Widget _stat(String label, String value) => Expanded(
+        child: KCard(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: KA.muted)),
+            const SizedBox(height: 4),
+            Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: KA.goldLight)),
+          ]),
+        ),
+      );
+}
+
+/// Photo privée chargée avec un lien temporaire.
+class PrivatePhoto extends StatelessWidget {
+  final String? path;
+  final double size;
+  final BoxShape shape;
+  const PrivatePhoto({super.key, required this.path, this.size = 48, this.shape = BoxShape.circle});
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(shape: shape, color: KA.goldBorder, borderRadius: shape == BoxShape.rectangle ? BorderRadius.circular(12) : null),
+      child: Icon(Icons.person, color: KA.gold, size: size * 0.5),
+    );
+    if (path == null) return placeholder;
+    return FutureBuilder<String?>(
+      future: Backend.photoUrl(path!),
+      builder: (context, snap) {
+        final url = snap.data;
+        if (url == null) return placeholder;
+        final img = Image.network(url, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => placeholder);
+        return shape == BoxShape.circle ? ClipOval(child: img) : ClipRRect(borderRadius: BorderRadius.circular(12), child: img);
+      },
+    );
+  }
+}
+
+class UserTile extends StatelessWidget {
+  final Map<String, dynamic> user;
+  final VoidCallback onTap;
+  const UserTile({super.key, required this.user, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = Map<String, dynamic>.from((user['photos'] ?? {}) as Map);
+    final status = (user['status'] ?? 'pending').toString();
+    final driver = user['role'] == 'driver';
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: KCard(
+        child: Row(children: [
+          PrivatePhoto(path: photos['profile_photo'] as String?),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text((user['full_name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('${user['phone'] ?? ''} · ${user['city'] ?? ''}', style: const TextStyle(fontSize: 12, color: KA.muted)),
+              Text(driver ? '${tr('f_driver')} · ${user['car_model'] ?? ''} ${user['plate'] ?? ''}' : tr('f_passenger'),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: KA.muted)),
+            ]),
+          ),
+          if (driver || status == 'blocked')
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: statusColor(status))),
+              child: Text(statusLabel(status), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: statusColor(status))),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Fiche d'un utilisateur : photos, informations, approuver, bloquer.
+class UserDetailScreen extends StatefulWidget {
+  final Map<String, dynamic> user;
+  const UserDetailScreen({super.key, required this.user});
+  @override
+  State<UserDetailScreen> createState() => _UserDetailScreenState();
+}
+
+class _UserDetailScreenState extends State<UserDetailScreen> {
+  late String status = (widget.user['status'] ?? 'pending').toString();
+  bool busy = false;
+  int? rides;
+
+  @override
+  void initState() {
+    super.initState();
+    Backend.adminRideCount(widget.user['id'] as String).then((n) {
+      if (mounted) setState(() => rides = n);
+    }).catchError((_) {});
+  }
+
+  Future<void> _set(String s) async {
+    if (s == 'blocked') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: KA.surface,
+          title: Text(tr('block_confirm_title')),
+          content: Text(tr('block_confirm_text')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('cancel'))),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: KA.danger, foregroundColor: KA.black),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(tr('block')),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() => busy = true);
+    try {
+      await Backend.adminSetStatus(widget.user['id'] as String, s);
+      if (mounted) setState(() => status = s);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.user;
+    final driver = u['role'] == 'driver';
+    final photos = Map<String, dynamic>.from((u['photos'] ?? {}) as Map);
+    final keys = requiredPhotos(driver ? Role.driver : Role.passenger);
+    final created = DateTime.tryParse((u['created_at'] ?? '').toString())?.toLocal();
+    return Scaffold(
+      appBar: AppBar(title: Text((u['full_name'] ?? '').toString())),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
+          Center(child: PrivatePhoto(path: photos['profile_photo'] as String?, size: 110)),
+          const SizedBox(height: 12),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: statusColor(status))),
+              child: Text(statusLabel(status), style: TextStyle(fontWeight: FontWeight.w800, color: statusColor(status))),
+            ),
+          ),
+          const SizedBox(height: 16),
+          KCard(
+            child: Column(children: [
+              _line(tr('role'), driver ? tr('f_driver') : tr('f_passenger')),
+              _line(tr('phone'), (u['phone'] ?? '').toString()),
+              _line(tr('city'), (u['city'] ?? '').toString()),
+              if (driver) _line(tr('car_model'), (u['car_model'] ?? '').toString()),
+              if (driver) _line(tr('plate'), (u['plate'] ?? '').toString()),
+              if (created != null)
+                _line(tr('registered_on'),
+                    '${created.day.toString().padLeft(2, '0')}/${created.month.toString().padLeft(2, '0')}/${created.year}'),
+              _line(tr('trips'), rides == null ? '…' : '$rides'),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          Text(tr('photos_title'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.85,
+            children: keys.map((k) {
+              final path = photos[k] as String?;
+              return InkWell(
+                onTap: path == null
+                    ? null
+                    : () => Navigator.push(context, MaterialPageRoute(builder: (_) => PhotoViewer(path: path, title: tr(k)))),
+                child: Column(children: [
+                  Expanded(child: LayoutBuilder(builder: (_, c) => PrivatePhoto(path: path, size: c.maxWidth, shape: BoxShape.rectangle))),
+                  const SizedBox(height: 4),
+                  Text(tr(k), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: KA.muted)),
+                ]),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 20),
+          if (busy)
+            const Center(child: CircularProgressIndicator(color: KA.gold))
+          else ...[
+            if (driver && status != 'approved' && status != 'blocked')
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: GoldButton(label: tr('approve'), icon: Icons.verified_outlined, onPressed: () => _set('approved')),
+              ),
+            if (status == 'blocked')
+              OutlineGoldButton(label: tr('unblock'), icon: Icons.lock_open, onPressed: () => _set(driver ? 'approved' : 'pending'))
+            else
+              OutlineGoldButton(label: tr('block'), icon: Icons.block, color: KA.danger, onPressed: () => _set('blocked')),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _line(String a, String b) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          Text(a, style: const TextStyle(color: KA.muted)),
+          const SizedBox(width: 12),
+          Expanded(child: Text(b, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w700))),
+        ]),
+      );
+}
+
+class PhotoViewer extends StatelessWidget {
+  final String path, title;
+  const PhotoViewer({super.key, required this.path, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: FutureBuilder<String?>(
+        future: Backend.photoUrl(path),
+        builder: (context, snap) => snap.data == null
+            ? const Center(child: CircularProgressIndicator(color: KA.gold))
+            : InteractiveViewer(maxScale: 5, child: Center(child: Image.network(snap.data!))),
+      ),
+    );
+  }
+}
+
+/// Écran affiché à un utilisateur bloqué.
+class BlockedScreen extends StatelessWidget {
+  const BlockedScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Icon(Icons.block, color: KA.danger, size: 72),
+            const SizedBox(height: 16),
+            Text(tr('blocked_title'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            Text(tr('blocked_text'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted, height: 1.5)),
+            const SizedBox(height: 28),
+            OutlineGoldButton(
+              label: tr('signout'),
+              icon: Icons.logout,
+              onPressed: () async {
+                await Backend.signOut();
+                if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
+              },
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'admin_users.dart';
 import 'backend.dart';
 import 'geo.dart';
 import 'real_map.dart';
@@ -159,6 +160,12 @@ class _PriceScreenState extends State<PriceScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('KA DRIVE'), actions: [
+        if (Backend.isAdminCached)
+          IconButton(
+            tooltip: tr('admin_space'),
+            icon: const Icon(Icons.admin_panel_settings_outlined, color: KA.gold),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminHome())),
+          ),
         const LangPicker(),
         IconButton(
           tooltip: tr('signout'),
