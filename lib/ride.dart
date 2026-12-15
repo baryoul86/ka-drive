@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'backend.dart';
 import 'geo.dart';
@@ -34,6 +35,7 @@ class _PriceScreenState extends State<PriceScreen> {
   bool routing = false;
   List<Place> results = [];
   int? offer;
+  bool creating = false;
 
   String? countryCode;
   String? meCity;
@@ -48,6 +50,7 @@ class _PriceScreenState extends State<PriceScreen> {
   void initState() {
     super.initState();
     t.addListener(_refresh);
+    Backend.loadTariffs();
     _locate();
   }
 
@@ -115,6 +118,36 @@ class _PriceScreenState extends State<PriceScreen> {
       routing = false;
     });
     mapCtrl.fitCamera(CameraFit.coordinates(coordinates: [me!, p], padding: const EdgeInsets.fromLTRB(40, 140, 40, 380)));
+  }
+
+  Future<void> _startSearch() async {
+    final from = fromLabel.isEmpty ? tr('my_position') : fromLabel;
+    setState(() => creating = true);
+    try {
+      final id = await Backend.createRide(
+        zone: city,
+        city: cityLabel,
+        from: me!,
+        fromLabel: from,
+        to: dest!,
+        toLabel: destLabel,
+        km: info!.km,
+        minutes: info!.minutes,
+        offer: current,
+      );
+      if (!mounted) return;
+      setState(() => creating = false);
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SearchingScreen(rideId: id, offer: current, from: from, to: destLabel, pickup: me!),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => creating = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+    }
   }
 
   Future<void> _search(String q) async {
@@ -276,22 +309,12 @@ class _PriceScreenState extends State<PriceScreen> {
         ] else
           Text(tr('choose_dest'), style: const TextStyle(color: KA.muted)),
         const SizedBox(height: 14),
-        GoldButton(
-          label: tr('find_driver'),
-          onPressed: (info == null || routing || !inZone)
-              ? null
-              : () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => OffersScreen(
-                          from: fromLabel.isEmpty ? tr('my_position') : fromLabel,
-                          to: destLabel,
-                          km: info!.km,
-                          offer: current,
-                          min: minP),
-                    ),
-                  ),
-        ),
+        creating
+            ? const Center(child: CircularProgressIndicator(color: KA.gold))
+            : GoldButton(
+                label: tr('find_driver'),
+                onPressed: (info == null || routing || !inZone) ? null : _startSearch,
+              ),
       ]),
     );
   }
@@ -312,43 +335,50 @@ class _PriceScreenState extends State<PriceScreen> {
       );
 }
 
-class DriverOffer {
-  final String initials, name, rating, car, plate;
-  final int trips, price, eta;
-  const DriverOffer(this.initials, this.name, this.rating, this.trips, this.car, this.plate, this.price, this.eta);
+/// Ouvre le téléphone pour appeler.
+Future<void> callPhone(String phone) async {
+  final uri = Uri(scheme: 'tel', path: phone.replaceAll(' ', ''));
+  await launchUrl(uri);
 }
 
-/// 4 · Offres des chauffeurs (simulées)
-class OffersScreen extends StatefulWidget {
+String kmText(double km) => '${km.toStringAsFixed(1).replaceAll('.', ',')} km';
+
+/// Minutes estimées pour arriver (environ 25 km/h en ville).
+int etaMinutes(LatLng a, LatLng b) {
+  final km = const Distance().as(LengthUnit.Meter, a, b) / 1000;
+  return (km / 0.42).ceil().clamp(1, 120);
+}
+
+/// 4 · Recherche : offres réelles des chauffeurs, mises à jour toutes les 3 secondes.
+class SearchingScreen extends StatefulWidget {
+  final String rideId;
+  final int offer;
   final String from, to;
-  final double km;
-  final int offer, min;
-  const OffersScreen({super.key, required this.from, required this.to, required this.km, required this.offer, required this.min});
+  final LatLng pickup;
+  const SearchingScreen({
+    super.key,
+    required this.rideId,
+    required this.offer,
+    required this.from,
+    required this.to,
+    required this.pickup,
+  });
   @override
-  State<OffersScreen> createState() => _OffersScreenState();
+  State<SearchingScreen> createState() => _SearchingScreenState();
 }
 
-class _OffersScreenState extends State<OffersScreen> {
-  final List<DriverOffer> offers = [];
+class _SearchingScreenState extends State<SearchingScreen> {
+  List<Map<String, dynamic>> offers = [];
+  final Map<String, LatLng?> driverPos = {};
   Timer? timer;
+  bool accepting = false;
+  bool closed = false;
 
   @override
   void initState() {
     super.initState();
-    final o = widget.offer;
-    final all = [
-      DriverOffer('AB', 'Ahmed B.', '4,9', 254, 'Dacia Logan · Blanc', '12345 | أ | 6', o, 3),
-      DriverOffer('YK', 'Youssef K.', '4,8', 512, 'Hyundai Accent · Noir', '67890 | ب | 1', o + 4, 5),
-      DriverOffer('KE', 'Karim E.', '4,7', 98, 'Toyota Corolla · Gris', '24680 | د | 26', o + 9, 2),
-    ];
-    var i = 0;
-    timer = Timer.periodic(const Duration(milliseconds: 1200), (tm) {
-      if (i >= all.length) {
-        tm.cancel();
-        return;
-      }
-      setState(() => offers.add(all[i++]));
-    });
+    _poll();
+    timer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
   }
 
   @override
@@ -357,127 +387,161 @@ class _OffersScreenState extends State<OffersScreen> {
     super.dispose();
   }
 
+  Future<void> _poll() async {
+    if (accepting || closed) return;
+    try {
+      final r = await Backend.ride(widget.rideId);
+      if (!mounted) return;
+      if (r == null || r['status'] == 'cancelled') {
+        closed = true;
+        Navigator.pop(context);
+        return;
+      }
+      final list = await Backend.offersFor(widget.rideId);
+      for (final o in list) {
+        final id = o['driver_id'] as String;
+        if (!driverPos.containsKey(id)) driverPos[id] = await Backend.driverPosition(id);
+      }
+      if (mounted) setState(() => offers = list);
+    } catch (_) {}
+  }
+
+  Future<void> _accept(Map<String, dynamic> o) async {
+    setState(() => accepting = true);
+    try {
+      await Backend.acceptOffer(o['id'] as String);
+      if (!mounted) return;
+      closed = true;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => PassengerRideScreen(rideId: widget.rideId)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => accepting = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+    }
+  }
+
+  Future<void> _cancel() async {
+    closed = true;
+    try {
+      await Backend.cancelRide(widget.rideId);
+    } catch (_) {}
+    if (mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('offers'))),
-      body: SafeArea(
-        child: Column(children: [
-          Expanded(
-            child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), children: [
-              KCard(
-                goldEdge: true,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${widget.from} → ${widget.to}', style: const TextStyle(fontSize: 12, color: KA.muted)),
-                  const SizedBox(height: 4),
-                  Text('${tr('your_offer')} : ${mad(widget.offer)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cancel();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text(tr('offers'))),
+        body: SafeArea(
+          child: Column(children: [
+            Expanded(
+              child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), children: [
+                KCard(
+                  goldEdge: true,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${widget.from} → ${widget.to}', style: const TextStyle(fontSize: 12, color: KA.muted)),
+                    const SizedBox(height: 4),
+                    Text('${tr('your_offer')} : ${mad(widget.offer)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+                const SizedBox(height: 16),
+                Row(children: [
+                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: KA.gold)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(offers.isEmpty ? tr('searching_drivers') : '${offers.length} ${tr('drivers_replied')}',
+                        style: const TextStyle(color: KA.muted, fontSize: 13)),
+                  ),
                 ]),
-              ),
-              const SizedBox(height: 14),
-              Row(children: [
-                if (offers.length < 3)
-                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: KA.gold))
-                else
-                  const Icon(Icons.circle, size: 10, color: KA.gold),
-                const SizedBox(width: 8),
-                Text('${offers.length} ${tr('drivers_replied')}', style: const TextStyle(color: KA.muted, fontSize: 13)),
+                const SizedBox(height: 12),
+                ...offers.map(_card),
               ]),
-              const SizedBox(height: 12),
-              ...offers.map(_card),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: TextButton(onPressed: _cancel, child: Text(tr('cancel_request'))),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _card(Map<String, dynamic> o) {
+    final name = (o['driver_name'] ?? '').toString();
+    final initials = name.trim().isEmpty ? '?' : name.trim().split(RegExp(r'\s+')).map((w) => w[0]).take(2).join().toUpperCase();
+    final pos = driverPos[o['driver_id']];
+    final eta = pos == null ? null : etaMinutes(pos, widget.pickup);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: KCard(
+        child: Column(children: [
+          Row(children: [
+            InitialsAvatar(initials),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                Text('${o['car_model'] ?? ''} · ${o['plate'] ?? ''}', style: const TextStyle(fontSize: 12, color: KA.muted)),
+              ]),
+            ),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('${o['price']}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: KA.goldLight)),
+              Text(eta == null ? 'MAD' : 'MAD · $eta min', style: const TextStyle(fontSize: 11, color: KA.muted)),
             ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-            child: SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('cancel_request'))),
+          ]),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: FilledButton(
+              onPressed: accepting ? null : () => _accept(o),
+              style: FilledButton.styleFrom(
+                backgroundColor: KA.gold,
+                foregroundColor: KA.black,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text('${tr('accept')} ${mad(o['price'] as int)}', style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
           ),
         ]),
       ),
     );
   }
-
-  Widget _card(DriverOffer d) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: KCard(
-          child: Column(children: [
-            Row(children: [
-              InitialsAvatar(d.initials),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(d.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                  Text('★ ${d.rating} · ${d.trips}', style: const TextStyle(fontSize: 12, color: KA.muted)),
-                  Text(d.car, style: const TextStyle(fontSize: 12, color: KA.muted)),
-                ]),
-              ),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text('${d.price}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: KA.goldLight)),
-                Text('MAD · ${d.eta} min', style: const TextStyle(fontSize: 11, color: KA.muted)),
-              ]),
-            ]),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: OutlinedButton(
-                    onPressed: () => setState(() => offers.remove(d)),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: KA.muted,
-                      side: const BorderSide(color: Color(0xFF333333), width: 1.5),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: Text(tr('decline')),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => RideScreen(driver: d))),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: KA.gold,
-                      foregroundColor: KA.black,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: Text(tr('accept'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                  ),
-                ),
-              ),
-            ]),
-          ]),
-        ),
-      );
 }
 
-/// 5 · Course en cours (simulée)
-class RideScreen extends StatefulWidget {
-  final DriverOffer driver;
-  const RideScreen({super.key, required this.driver});
+/// 5 · Course du passager : position réelle du chauffeur.
+class PassengerRideScreen extends StatefulWidget {
+  final String rideId;
+  const PassengerRideScreen({super.key, required this.rideId});
   @override
-  State<RideScreen> createState() => _RideScreenState();
+  State<PassengerRideScreen> createState() => _PassengerRideScreenState();
 }
 
-class _RideScreenState extends State<RideScreen> {
-  double progress = 0;
-  bool onTrip = false;
+class _PassengerRideScreenState extends State<PassengerRideScreen> {
+  Map<String, dynamic>? ride;
+  Map<String, dynamic>? contact;
+  LatLng? car;
   Timer? timer;
+  bool done = false;
 
   @override
   void initState() {
     super.initState();
-    timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
-      setState(() {
-        progress += onTrip ? 0.01 : 0.02;
-        if (!onTrip && progress >= 0.3) onTrip = true;
-        if (progress > 1) progress = 1;
-      });
-    });
+    _poll();
+    timer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
   }
 
   @override
@@ -486,26 +550,58 @@ class _RideScreenState extends State<RideScreen> {
     super.dispose();
   }
 
+  Future<void> _poll() async {
+    if (done) return;
+    try {
+      final r = await Backend.ride(widget.rideId);
+      if (!mounted || r == null) return;
+      contact ??= await Backend.rideContact(widget.rideId);
+      final d = r['driver_id'] as String?;
+      final pos = d == null ? null : await Backend.driverPosition(d);
+      if (!mounted) return;
+      setState(() {
+        ride = r;
+        car = pos ?? car;
+      });
+      final st = r['status'];
+      if (st == 'completed') {
+        done = true;
+        Navigator.pushReplacement(
+            context, MaterialPageRoute(builder: (_) => DoneScreen(price: (r['final_price'] ?? 0) as int)));
+      } else if (st == 'cancelled') {
+        done = true;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('ride_cancelled'))));
+        Navigator.pop(context);
+      }
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
-    final d = widget.driver;
-    final eta = onTrip ? null : ((0.3 - progress) * 10).ceil().clamp(1, 3);
+    final r = ride;
+    if (r == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator(color: KA.gold)));
+    }
+    final pickup = LatLng((r['from_lat'] as num).toDouble(), (r['from_lng'] as num).toDouble());
+    final dest = LatLng((r['to_lat'] as num).toDouble(), (r['to_lng'] as num).toDouble());
+    final onTrip = r['status'] == 'in_progress';
+    final eta = car == null ? null : etaMinutes(car!, onTrip ? dest : pickup);
+    final name = (contact?['name'] ?? '').toString();
+    final phone = (contact?['phone'] ?? '').toString();
     return Scaffold(
       body: Stack(children: [
-        Positioned.fill(child: DemoMap(height: double.infinity, progress: progress, showCar: true)),
+        Positioned.fill(child: KaMap(center: car ?? pickup, zoom: 14, me: pickup, destination: dest, car: car)),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Container(
               height: 56,
-              decoration: BoxDecoration(
-                color: KA.black,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: KA.goldBorder),
-              ),
+              decoration: BoxDecoration(color: KA.black, borderRadius: BorderRadius.circular(16), border: Border.all(color: KA.goldBorder)),
               alignment: Alignment.center,
-              child: Text(onTrip ? tr('on_trip') : '${tr('arrival_in')} $eta min',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: KA.goldLight)),
+              child: Text(
+                onTrip ? tr('on_trip') : (eta == null ? tr('driver_coming') : '${tr('arrival_in')} $eta min'),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: KA.goldLight),
+              ),
             ),
           ),
         ),
@@ -513,36 +609,35 @@ class _RideScreenState extends State<RideScreen> {
           alignment: Alignment.bottomCenter,
           child: Container(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-            decoration: const BoxDecoration(
-              color: Color(0xFF111111),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-            ),
+            decoration: const BoxDecoration(color: Color(0xFF111111), borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(onTrip ? tr('on_trip') : tr('driver_coming'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
               const SizedBox(height: 14),
               Row(children: [
-                InitialsAvatar(d.initials, size: 56),
+                InitialsAvatar(name.isEmpty ? '?' : name[0].toUpperCase(), size: 56),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(d.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                    Text('★ ${d.rating}', style: const TextStyle(fontSize: 12, color: KA.muted)),
+                    Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Text(phone, style: const TextStyle(fontSize: 12, color: KA.muted)),
                   ]),
                 ),
-                IconButton.filled(
-                  onPressed: () {},
-                  style: IconButton.styleFrom(backgroundColor: KA.gold, foregroundColor: KA.black),
-                  icon: const Icon(Icons.call),
-                ),
+                if (phone.isNotEmpty)
+                  IconButton.filled(
+                    tooltip: tr('call'),
+                    onPressed: () => callPhone(phone),
+                    style: IconButton.styleFrom(backgroundColor: KA.gold, foregroundColor: KA.black),
+                    icon: const Icon(Icons.call),
+                  ),
               ]),
               const SizedBox(height: 14),
               KCard(
                 child: Row(children: [
-                  Expanded(child: Text(d.car, style: const TextStyle(fontWeight: FontWeight.w700))),
+                  Expanded(child: Text((contact?['car_model'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700))),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(border: Border.all(color: KA.gold, width: 1.5), borderRadius: BorderRadius.circular(8)),
-                    child: Text(d.plate, style: const TextStyle(fontWeight: FontWeight.w800, color: KA.goldLight)),
+                    child: Text((contact?['plate'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800, color: KA.goldLight)),
                   ),
                 ]),
               ),
@@ -550,15 +645,19 @@ class _RideScreenState extends State<RideScreen> {
               Row(children: [
                 Text(tr('agreed_price'), style: const TextStyle(color: KA.muted)),
                 const Spacer(),
-                Text(mad(d.price), style: const TextStyle(fontWeight: FontWeight.w800, color: KA.goldLight)),
+                Text(mad((r['final_price'] ?? 0) as int), style: const TextStyle(fontWeight: FontWeight.w800, color: KA.goldLight)),
               ]),
-              const SizedBox(height: 16),
-              GoldButton(
-                label: tr('finish'),
-                onPressed: progress >= 1
-                    ? () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => DoneScreen(driver: d)))
-                    : null,
-              ),
+              if (!onTrip) ...[
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () async {
+                    done = true;
+                    await Backend.cancelRide(widget.rideId);
+                    if (context.mounted) Navigator.pop(context);
+                  },
+                  child: Text(tr('cancel_request'), style: const TextStyle(color: KA.danger)),
+                ),
+              ],
             ]),
           ),
         ),
@@ -569,8 +668,8 @@ class _RideScreenState extends State<RideScreen> {
 
 /// Fin de course
 class DoneScreen extends StatefulWidget {
-  final DriverOffer driver;
-  const DoneScreen({super.key, required this.driver});
+  final int price;
+  const DoneScreen({super.key, required this.price});
   @override
   State<DoneScreen> createState() => _DoneScreenState();
 }
@@ -591,7 +690,7 @@ class _DoneScreenState extends State<DoneScreen> {
             Text(tr('trip_done'), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
             const SizedBox(height: 24),
             Text(tr('pay_cash'), style: const TextStyle(color: KA.muted)),
-            Text(mad(widget.driver.price), style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: KA.goldLight)),
+            Text(mad(widget.price), style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: KA.goldLight)),
             const SizedBox(height: 28),
             Text(tr('rate'), style: const TextStyle(color: KA.muted)),
             Row(
@@ -605,10 +704,7 @@ class _DoneScreenState extends State<DoneScreen> {
               ),
             ),
             const Spacer(),
-            SizedBox(
-              width: double.infinity,
-              child: GoldButton(label: tr('new_trip'), onPressed: () => Navigator.pop(context)),
-            ),
+            SizedBox(width: double.infinity, child: GoldButton(label: tr('new_trip'), onPressed: () => Navigator.pop(context))),
           ]),
         ),
       ),

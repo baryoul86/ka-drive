@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'backend.dart';
 import 'i18n.dart';
 import 'tarifs.dart';
 import 'theme.dart';
@@ -28,6 +29,16 @@ class _AdminScreenState extends State<AdminScreen> {
       'commission': TextEditingController(text: _n(t.commission * 100)),
     };
     _loadCity();
+    Backend.loadTariffs().then((_) {
+      if (!mounted) return;
+      setState(() {
+        _loadCity();
+        c['discount']!.text = _n(t.discount);
+        c['min']!.text = _n(t.absoluteMin);
+        c['night']!.text = _n(t.nightSurcharge * 100);
+        c['commission']!.text = _n(t.commission * 100);
+      });
+    });
   }
 
   String _n(double v) => (v == v.roundToDouble() ? v.toInt().toString() : v.toString()).replaceAll('.', ',');
@@ -46,7 +57,7 @@ class _AdminScreenState extends State<AdminScreen> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
     t.update((t) {
       final ct = t.cities[city]!;
       ct.base = _p('base', ct.base);
@@ -57,6 +68,18 @@ class _AdminScreenState extends State<AdminScreen> {
       t.commission = _p('commission', t.commission * 100) / 100;
     });
     setState(() {});
+    if (Backend.ready && Backend.user != null) {
+      try {
+        await Backend.saveTariffs(city);
+      } catch (_) {
+        await Backend.loadTariffs();
+        if (!mounted) return;
+        setState(_loadCity);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('admin_only'))));
+        return;
+      }
+    }
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('saved'))));
   }
 

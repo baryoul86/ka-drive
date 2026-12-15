@@ -135,6 +135,7 @@ Future<Widget?> homeForSavedUser() async {
     ..city = (profile['city'] ?? 'Casablanca').toString();
   p.carModel = (profile['car_model'] ?? '').toString();
   p.plate = (profile['plate'] ?? '').toString();
+  await Backend.loadTariffs();
   return driver ? const DriverHome() : const PriceScreen();
 }
 

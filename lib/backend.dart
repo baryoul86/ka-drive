@@ -1,6 +1,9 @@
 import 'dart:io';
 
+import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'tarifs.dart';
 
 /// Configuration Supabase passée à la compilation :
 /// flutter build apk --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...
@@ -101,4 +104,157 @@ class Backend {
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     });
   }
+
+  // ---------- Tarifs ----------
+
+  static Future<void> loadTariffs() async {
+    if (!ready || user == null) return;
+    try {
+      final rows = await db.from('tariffs').select();
+      final st = await db.from('app_settings').select().eq('id', 1).maybeSingle();
+      Tarifs.instance.update((t) {
+        for (final r in rows) {
+          final z = r['zone'] as String;
+          final c = t.cities[z];
+          final base = (r['base'] as num).toDouble(), perKm = (r['per_km'] as num).toDouble();
+          if (c != null) {
+            c.base = base;
+            c.perKm = perKm;
+          } else {
+            t.cities[z] = CityTariff((r['name'] ?? z).toString(), base, perKm);
+          }
+        }
+        if (st != null) {
+          t.discount = (st['discount'] as num).toDouble();
+          t.absoluteMin = (st['abs_min'] as num).toDouble();
+          t.nightSurcharge = (st['night_surcharge'] as num).toDouble();
+          t.commission = (st['commission'] as num).toDouble();
+        }
+      });
+    } catch (_) {}
+  }
+
+  /// Réservé aux administrateurs (sinon erreur).
+  static Future<void> saveTariffs(String zone) async {
+    final t = Tarifs.instance;
+    final c = t.cities[zone]!;
+    final a = await db.from('tariffs').update({'base': c.base, 'per_km': c.perKm}).eq('zone', zone).select();
+    final b = await db
+        .from('app_settings')
+        .update({'discount': t.discount, 'abs_min': t.absoluteMin, 'night_surcharge': t.nightSurcharge, 'commission': t.commission})
+        .eq('id', 1)
+        .select();
+    if (a.isEmpty || b.isEmpty) throw Exception('admin_only');
+  }
+
+  // ---------- Courses (passager) ----------
+
+  static Future<String> createRide({
+    required String zone,
+    required String city,
+    required LatLng from,
+    required String fromLabel,
+    required LatLng to,
+    required String toLabel,
+    required double km,
+    required int minutes,
+    required int offer,
+  }) async {
+    final r = await db
+        .from('rides')
+        .insert({
+          'zone': zone,
+          'city': city,
+          'from_lat': from.latitude,
+          'from_lng': from.longitude,
+          'from_label': fromLabel,
+          'to_lat': to.latitude,
+          'to_lng': to.longitude,
+          'to_label': toLabel,
+          'km': double.parse(km.toStringAsFixed(2)),
+          'minutes': minutes,
+          'offer': offer,
+        })
+        .select('id')
+        .single();
+    return r['id'] as String;
+  }
+
+  static Future<Map<String, dynamic>?> ride(String id) async =>
+      await db.from('rides').select().eq('id', id).maybeSingle();
+
+  static Future<List<Map<String, dynamic>>> offersFor(String rideId) async =>
+      List<Map<String, dynamic>>.from(
+          await db.from('ride_offers').select().eq('ride_id', rideId).eq('status', 'pending').order('price'));
+
+  static Future<void> acceptOffer(String offerId) async {
+    await db.rpc('accept_offer', params: {'p_offer': offerId});
+  }
+  static Future<void> cancelRide(String rideId) async {
+    await db.rpc('cancel_ride', params: {'p_ride': rideId});
+  }
+
+  static Future<Map<String, dynamic>?> rideContact(String rideId) async {
+    final r = await db.rpc('ride_contact', params: {'p_ride': rideId});
+    return r == null ? null : Map<String, dynamic>.from(r as Map);
+  }
+
+  static Future<LatLng?> driverPosition(String driverId) async {
+    final r = await db.from('driver_locations').select('lat,lng').eq('driver_id', driverId).maybeSingle();
+    if (r == null) return null;
+    return LatLng((r['lat'] as num).toDouble(), (r['lng'] as num).toDouble());
+  }
+
+  // ---------- Courses (chauffeur) ----------
+
+  static Future<List<Map<String, dynamic>>> searchingRides() async {
+    final since = DateTime.now().toUtc().subtract(const Duration(minutes: 20)).toIso8601String();
+    return List<Map<String, dynamic>>.from(await db
+        .from('rides')
+        .select()
+        .eq('status', 'searching')
+        .gte('created_at', since)
+        .order('created_at', ascending: false)
+        .limit(50));
+  }
+
+  /// Mes offres en attente, par course.
+  static Future<Map<String, int>> myPendingOffers() async {
+    final rows = await db.from('ride_offers').select('ride_id,price').eq('driver_id', user!.id).eq('status', 'pending');
+    return {for (final r in rows) r['ride_id'] as String: r['price'] as int};
+  }
+
+  static Future<void> makeOffer(String rideId, int price) async {
+    final existing =
+        await db.from('ride_offers').select('id').eq('ride_id', rideId).eq('driver_id', user!.id).maybeSingle();
+    if (existing == null) {
+      await db.from('ride_offers').insert({'ride_id': rideId, 'price': price});
+    } else {
+      await db.from('ride_offers').update({'price': price}).eq('id', existing['id'] as String);
+    }
+  }
+
+  /// Course attribuée au chauffeur (acceptée ou en cours).
+  static Future<Map<String, dynamic>?> myActiveDriverRide() async {
+    final rows = await db
+        .from('rides')
+        .select()
+        .eq('driver_id', user!.id)
+        .inFilter('status', ['accepted', 'in_progress'])
+        .order('accepted_at', ascending: false)
+        .limit(1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  static Future<void> driverSetStatus(String rideId, String status) async {
+    await db.rpc('driver_set_status', params: {'p_ride': rideId, 'p_status': status});
+  }
+
+  static Future<List<Map<String, dynamic>>> myCompletedRides() async => List<Map<String, dynamic>>.from(await db
+      .from('rides')
+      .select()
+      .eq('driver_id', user!.id)
+      .eq('status', 'completed')
+      .order('completed_at', ascending: false)
+      .limit(100));
 }
