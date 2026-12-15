@@ -126,7 +126,7 @@ const Map<String, Map<String, String>> _strings = {
     'uploading': 'Envoi des photos…',
     'signout': 'Se déconnecter',
     'error': 'Erreur',
-    'out_of_zone': 'Hors zone : KA DRIVE couvre Rabat et Casablanca.',
+    'out_of_zone': 'Hors du Maroc : KA DRIVE fonctionne dans tout le Maroc.',
   },
   'en': {
     'tagline': 'Your mobility, our priority',
@@ -243,7 +243,7 @@ const Map<String, Map<String, String>> _strings = {
     'uploading': 'Uploading photos…',
     'signout': 'Sign out',
     'error': 'Error',
-    'out_of_zone': 'Out of area: KA DRIVE covers Rabat and Casablanca.',
+    'out_of_zone': 'Outside Morocco: KA DRIVE works across Morocco.',
   },
   'ar': {
     'tagline': 'تنقلك، أولويتنا',
@@ -360,7 +360,7 @@ const Map<String, Map<String, String>> _strings = {
     'uploading': 'جارٍ إرسال الصور…',
     'signout': 'تسجيل الخروج',
     'error': 'خطأ',
-    'out_of_zone': 'خارج المنطقة: يغطي KA DRIVE الرباط والدار البيضاء.',
+    'out_of_zone': 'خارج المغرب: يعمل KA DRIVE في كل المغرب.',
   },
 };
 

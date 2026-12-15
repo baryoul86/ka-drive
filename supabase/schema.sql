@@ -6,7 +6,7 @@ create table if not exists public.profiles (
   role text not null check (role in ('passenger', 'driver')),
   full_name text not null,
   phone text not null,
-  city text not null default 'casablanca' check (city in ('casablanca', 'rabat')),
+  city text not null default 'Casablanca',
   car_model text,
   plate text,
   photos jsonb not null default '{}'::jsonb,

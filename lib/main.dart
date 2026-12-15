@@ -69,7 +69,7 @@ class LanguageScreen extends StatelessWidget {
               langButton('fr'),
               langButton('en'),
               const SizedBox(height: 8),
-              const Text('RABAT • CASABLANCA',
+              const Text('MAROC • المغرب • MOROCCO',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontStyle: FontStyle.italic, letterSpacing: 3, color: KA.gold)),
             ]),
@@ -180,7 +180,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ..role = widget.role
         ..name = (profile['full_name'] ?? '').toString()
         ..phone = (profile['phone'] ?? '').toString()
-        ..city = (profile['city'] ?? 'casablanca').toString();
+        ..city = (profile['city'] ?? 'Casablanca').toString();
       p.carModel = (profile['car_model'] ?? '').toString();
       p.plate = (profile['plate'] ?? '').toString();
       final Widget next = widget.role == Role.driver ? const DriverHome() : const PriceScreen();

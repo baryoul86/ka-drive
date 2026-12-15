@@ -18,6 +18,8 @@ class Tarifs extends ChangeNotifier {
   final Map<String, CityTariff> cities = {
     'casablanca': CityTariff('Casablanca', 7.5, 7.0),
     'rabat': CityTariff('Rabat', 5.0, 5.0),
+    // Reste du Maroc : tarif général, à ajuster dans Admin · Tarifs.
+    'maroc': CityTariff('Maroc', 6.0, 6.0),
   };
 
   double discount = 5; // MAD retirés par course
@@ -29,7 +31,7 @@ class Tarifs extends ChangeNotifier {
 
   /// Prix du taxi classique, arrondi au dirham.
   int taxiPrice(String city, double km, {DateTime? at}) {
-    final c = cities[city]!;
+    final c = cities[city] ?? cities['maroc']!;
     var p = c.base + km * c.perKm;
     if (isNight(at ?? DateTime.now())) p *= (1 + nightSurcharge);
     return p.round();

@@ -35,8 +35,11 @@ class _PriceScreenState extends State<PriceScreen> {
   List<Place> results = [];
   int? offer;
 
-  String get city => me == null ? Profile.instance.city : nearestCity(me!);
-  bool get inZone => me == null || const Distance().as(LengthUnit.Kilometer, me!, cityCenters[city]!) < 60;
+  String? countryCode;
+  String? meCity;
+  String get city => me == null ? 'maroc' : tariffZone(me!);
+  String get cityLabel => meCity ?? (me == null ? 'Maroc' : nearestCityName(me!));
+  bool get inZone => me == null || (countryCode != null ? countryCode == 'ma' : roughlyInMorocco(me!));
   int get taxiP => info == null ? 0 : t.taxiPrice(city, info!.km);
   int get minP => info == null ? 0 : t.minPrice(city, info!.km);
   int get current => (offer == null || offer! < minP) ? minP : offer!;
@@ -76,8 +79,14 @@ class _PriceScreenState extends State<PriceScreen> {
         me = r.position;
         locating = false;
       });
-      fromLabel = await placeName(r.position!);
-      if (mounted) setState(() {});
+      final info = await placeInfo(r.position!);
+      if (mounted) {
+        setState(() {
+          fromLabel = info.label;
+          countryCode = info.countryCode;
+          meCity = info.city;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -241,7 +250,7 @@ class _PriceScreenState extends State<PriceScreen> {
           ])
         else if (info != null) ...[
           Row(children: [
-            Text('${info!.km.toStringAsFixed(1).replaceAll('.', ',')} km · ${info!.minutes} min · ${t.cities[city]!.name}',
+            Text('${info!.km.toStringAsFixed(1).replaceAll('.', ',')} km · ${info!.minutes} min · $cityLabel',
                 style: const TextStyle(color: KA.muted, fontSize: 13)),
             const Spacer(),
             Text(mad(taxiP), style: const TextStyle(color: KA.muted, fontSize: 13, decoration: TextDecoration.lineThrough)),

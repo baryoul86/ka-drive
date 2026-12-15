@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'backend.dart';
 import 'driver.dart';
+import 'geo.dart';
 import 'i18n.dart';
 import 'ride.dart';
 import 'theme.dart';
@@ -57,7 +58,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final carCtrl = TextEditingController();
   final plateCtrl = TextEditingController();
   final Map<String, String> photos = {};
-  String city = 'casablanca';
+  String city = 'Casablanca';
   bool saving = false;
 
   @override
@@ -166,13 +167,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
           const SizedBox(height: 12),
           _field(nameCtrl, tr('full_name'), Icons.person_outline),
           _field(phoneCtrl, tr('phone'), Icons.phone_outlined, keyboard: TextInputType.phone),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'casablanca', label: Text('Casablanca')),
-              ButtonSegment(value: 'rabat', label: Text('Rabat')),
-            ],
-            selected: {city},
-            onSelectionChanged: (s) => setState(() => city = s.first),
+          DropdownButtonFormField<String>(
+            value: city,
+            dropdownColor: KA.surface,
+            decoration: InputDecoration(
+              labelText: tr('city'),
+              prefixIcon: const Icon(Icons.location_city_outlined, color: KA.gold),
+              filled: true,
+              fillColor: KA.surface2,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            ),
+            items: moroccoCities.keys.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+            onChanged: (v) => setState(() => city = v ?? city),
           ),
           const SizedBox(height: 10),
           if (isDriver) ...[

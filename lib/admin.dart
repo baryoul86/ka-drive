@@ -73,6 +73,7 @@ class _AdminScreenState extends State<AdminScreen> {
             segments: const [
               ButtonSegment(value: 'casablanca', label: Text('Casablanca')),
               ButtonSegment(value: 'rabat', label: Text('Rabat')),
+              ButtonSegment(value: 'maroc', label: Text('Maroc')),
             ],
             selected: {city},
             onSelectionChanged: (s) => setState(() {

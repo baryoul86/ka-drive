@@ -6,19 +6,55 @@ import 'package:latlong2/latlong.dart';
 
 const userAgent = 'KA-DRIVE/0.3 (ma.kadrive.ka_drive)';
 
-/// Centres des villes couvertes.
-const cityCenters = {
-  'casablanca': LatLng(33.5731, -7.5898),
-  'rabat': LatLng(34.0209, -6.8416),
+/// Principales villes du Maroc (pour l'inscription et l'affichage).
+const moroccoCities = <String, LatLng>{
+  'Casablanca': LatLng(33.5731, -7.5898),
+  'Rabat': LatLng(34.0209, -6.8416),
+  'Salé': LatLng(34.0331, -6.7985),
+  'Témara': LatLng(33.9287, -6.9063),
+  'Mohammedia': LatLng(33.6861, -7.3829),
+  'Kénitra': LatLng(34.2610, -6.5802),
+  'Marrakech': LatLng(31.6295, -7.9811),
+  'Fès': LatLng(34.0181, -5.0078),
+  'Meknès': LatLng(33.8935, -5.5473),
+  'Tanger': LatLng(35.7595, -5.8340),
+  'Tétouan': LatLng(35.5889, -5.3626),
+  'Agadir': LatLng(30.4278, -9.5981),
+  'Oujda': LatLng(34.6814, -1.9086),
+  'Nador': LatLng(35.1681, -2.9335),
+  'El Jadida': LatLng(33.2316, -8.5007),
+  'Safi': LatLng(32.2994, -9.2372),
+  'Essaouira': LatLng(31.5085, -9.7595),
+  'Béni Mellal': LatLng(32.3373, -6.3498),
+  'Khouribga': LatLng(32.8811, -6.9063),
+  'Settat': LatLng(33.0010, -7.6166),
+  'Ouarzazate': LatLng(30.9189, -6.8934),
+  'Errachidia': LatLng(31.9314, -4.4243),
+  'Al Hoceïma': LatLng(35.2517, -3.9372),
+  'Laâyoune': LatLng(27.1253, -13.1625),
+  'Dakhla': LatLng(23.6848, -15.9580),
+  'Guelmim': LatLng(28.9870, -10.0574),
 };
 
-/// Ville couverte la plus proche d'un point.
-String nearestCity(LatLng p) {
+/// Zone tarifaire d'un point : grand Casablanca, grand Rabat, ou reste du Maroc.
+String tariffZone(LatLng p) {
   const d = Distance();
-  return cityCenters.entries
+  if (d.as(LengthUnit.Kilometer, p, moroccoCities['Casablanca']!) <= 30) return 'casablanca';
+  if (d.as(LengthUnit.Kilometer, p, moroccoCities['Rabat']!) <= 25) return 'rabat';
+  return 'maroc';
+}
+
+/// Ville la plus proche.
+String nearestCityName(LatLng p) {
+  const d = Distance();
+  return moroccoCities.entries
       .reduce((a, b) => d.as(LengthUnit.Meter, p, a.value) <= d.as(LengthUnit.Meter, p, b.value) ? a : b)
       .key;
 }
+
+/// Grossièrement à l'intérieur du Maroc (secours si la recherche d'adresse échoue).
+bool roughlyInMorocco(LatLng p) =>
+    p.latitude > 20.7 && p.latitude < 36.0 && p.longitude > -17.2 && p.longitude < -0.9;
 
 class GpsResult {
   final LatLng? position;
@@ -74,21 +110,33 @@ Future<List<Place>> searchPlaces(String q, {LatLng? near}) async {
       .toList();
 }
 
-/// Nom court d'un point (géocodage inverse).
-Future<String> placeName(LatLng p) async {
+class PlaceInfo {
+  final String label;
+  final String? countryCode; // 'ma' au Maroc
+  final String? city;
+  const PlaceInfo(this.label, this.countryCode, this.city);
+}
+
+/// Nom court d'un point, pays et ville (géocodage inverse).
+Future<PlaceInfo> placeInfo(LatLng p) async {
   try {
     final r = await http.get(
       Uri.https('nominatim.openstreetmap.org', '/reverse',
           {'lat': '${p.latitude}', 'lon': '${p.longitude}', 'format': 'jsonv2', 'zoom': '17'}),
       headers: {'User-Agent': userAgent},
-    );
+    ).timeout(const Duration(seconds: 10));
     if (r.statusCode == 200) {
-      final name = (jsonDecode(r.body)['display_name'] ?? '') as String;
-      if (name.isNotEmpty) return name.split(',').take(2).join(',');
+      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      final a = (j['address'] ?? {}) as Map<String, dynamic>;
+      final name = (j['display_name'] ?? '') as String;
+      final city = (a['city'] ?? a['town'] ?? a['village'] ?? a['municipality']) as String?;
+      if (name.isNotEmpty) return PlaceInfo(name.split(',').take(2).join(','), a['country_code'] as String?, city);
     }
   } catch (_) {}
-  return '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}';
+  return PlaceInfo('${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}', null, null);
 }
+
+Future<String> placeName(LatLng p) async => (await placeInfo(p)).label;
 
 class RouteInfo {
   final double km;
