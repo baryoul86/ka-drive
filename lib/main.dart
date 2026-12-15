@@ -1,11 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'admin.dart';
+import 'backend.dart';
+import 'driver.dart';
 import 'i18n.dart';
 import 'register.dart';
+import 'ride.dart';
 import 'theme.dart';
 
-void main() => runApp(const KaDriveApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Backend.init();
+  runApp(const KaDriveApp());
+}
 
 class KaDriveApp extends StatelessWidget {
   const KaDriveApp({super.key});
@@ -110,13 +119,80 @@ class RoleScreen extends StatelessWidget {
   }
 }
 
-/// 3 · Connexion Google (démo), puis inscription
-class LoginScreen extends StatelessWidget {
+/// 3 · Connexion Google, puis inscription (ou accueil si déjà inscrit)
+class LoginScreen extends StatefulWidget {
   final Role role;
   const LoginScreen({super.key, required this.role});
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  StreamSubscription? sub;
+  bool waiting = false;
+  bool routed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Backend.ready) {
+      sub = Backend.authChanges.listen((s) {
+        if (s.session != null) _afterLogin();
+      });
+      if (Backend.user != null) WidgetsBinding.instance.addPostFrameCallback((_) => _afterLogin());
+    }
+  }
+
+  @override
+  void dispose() {
+    sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _google() async {
+    if (!Backend.ready) {
+      // Mode démo (aucun serveur configuré).
+      Navigator.push(context, MaterialPageRoute(builder: (_) => RegisterScreen(role: widget.role)));
+      return;
+    }
+    setState(() => waiting = true);
+    try {
+      await Backend.signInWithGoogle();
+    } catch (e) {
+      if (mounted) {
+        setState(() => waiting = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+      }
+    }
+  }
+
+  Future<void> _afterLogin() async {
+    if (routed || !mounted) return;
+    routed = true;
+    Map<String, dynamic>? profile;
+    try {
+      profile = await Backend.myProfile();
+    } catch (_) {}
+    if (!mounted) return;
+    final role = widget.role == Role.driver ? 'driver' : 'passenger';
+    if (profile != null && profile['role'] == role) {
+      final p = Profile.instance
+        ..role = widget.role
+        ..name = (profile['full_name'] ?? '').toString()
+        ..phone = (profile['phone'] ?? '').toString()
+        ..city = (profile['city'] ?? 'casablanca').toString();
+      p.carModel = (profile['car_model'] ?? '').toString();
+      p.plate = (profile['plate'] ?? '').toString();
+      final Widget next = widget.role == Role.driver ? const DriverHome() : const PriceScreen();
+      Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => next), (r) => r.isFirst);
+    } else {
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => RegisterScreen(role: widget.role)));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final role = widget.role;
     return Scaffold(
       appBar: AppBar(title: Text(role == Role.driver ? tr('signup_driver') : tr('signup_passenger'))),
       body: SafeArea(
@@ -140,8 +216,7 @@ class LoginScreen extends StatelessWidget {
                   foregroundColor: const Color(0xFF1F1F1F),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 ),
-                // TODO: vraie connexion Google (google_sign_in + Firebase/Supabase Auth).
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => RegisterScreen(role: role))),
+                onPressed: waiting ? null : _google,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   const Text('G', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
                   const SizedBox(width: 12),
@@ -149,14 +224,20 @@ class LoginScreen extends StatelessWidget {
                 ]),
               ),
             ),
+            if (waiting) ...[
+              const SizedBox(height: 16),
+              Text(tr('google_wait'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted)),
+              TextButton(onPressed: () => setState(() => waiting = false), child: Text(tr('retry'))),
+            ],
             const Spacer(),
-            KCard(
-              child: Row(children: [
-                const Icon(Icons.info_outline, color: KA.gold, size: 18),
-                const SizedBox(width: 10),
-                Expanded(child: Text(tr('demo_note'), style: const TextStyle(fontSize: 12, height: 1.5, color: KA.muted))),
-              ]),
-            ),
+            if (!Backend.ready)
+              KCard(
+                child: Row(children: [
+                  const Icon(Icons.info_outline, color: KA.gold, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(tr('demo_note'), style: const TextStyle(fontSize: 12, height: 1.5, color: KA.muted))),
+                ]),
+              ),
           ]),
         ),
       ),

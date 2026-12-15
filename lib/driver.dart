@@ -1,6 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+
+import 'backend.dart';
+import 'geo.dart';
+import 'real_map.dart';
 
 import 'i18n.dart';
 import 'register.dart';
@@ -56,18 +61,53 @@ class _DriverHomeState extends State<DriverHome> {
   bool online = true;
   late List<RideRequest> requests = demoRequests();
   final ledger = Ledger.instance;
+  LatLng? me;
+  String? gpsError;
+  StreamSubscription<LatLng>? posSub;
 
   @override
   void initState() {
     super.initState();
     ledger.addListener(_refresh);
+    _startGps();
   }
 
   void _refresh() => setState(() {});
 
+  Future<void> _startGps() async {
+    setState(() => gpsError = null);
+    try {
+      final r = await currentPosition();
+      if (!mounted) return;
+      if (r.error != null) {
+        setState(() => gpsError = r.error);
+        return;
+      }
+      setState(() => me = r.position);
+      _push();
+      posSub?.cancel();
+      posSub = positionStream().listen((p) {
+        if (!mounted) return;
+        setState(() => me = p);
+        _push();
+      });
+    } catch (_) {
+      if (mounted) setState(() => gpsError = 'service_off');
+    }
+  }
+
+  /// Envoie la position au serveur (si configuré).
+  void _push() {
+    final p = me;
+    if (p == null || !Backend.ready) return;
+    Backend.updateDriverLocation(p.latitude, p.longitude, online).catchError((_) {});
+  }
+
   @override
   void dispose() {
     ledger.removeListener(_refresh);
+    posSub?.cancel();
+    if (me != null && Backend.ready) Backend.updateDriverLocation(me!.latitude, me!.longitude, false).catchError((_) {});
     super.dispose();
   }
 
@@ -113,10 +153,36 @@ class _DriverHomeState extends State<DriverHome> {
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsScreen())),
           ),
           const LangPicker(),
+          IconButton(
+            tooltip: tr('signout'),
+            icon: const Icon(Icons.logout, color: KA.muted),
+            onPressed: () async {
+              await Backend.signOut();
+              if (context.mounted) {
+                Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
+              }
+            },
+          ),
         ],
       ),
       body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
+        child: gpsError != null
+            ? GpsGate(error: gpsError!, onRetry: _startGps)
+            : ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: SizedBox(
+              height: 190,
+              child: me == null
+                  ? Container(
+                      color: KA.surface,
+                      alignment: Alignment.center,
+                      child: Text(tr('locating'), style: const TextStyle(color: KA.muted)),
+                    )
+                  : KaMap(key: const ValueKey('driver-map'), center: me!, me: me, zoom: 15),
+            ),
+          ),
+          const SizedBox(height: 12),
           KCard(
             goldEdge: online,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
@@ -125,7 +191,10 @@ class _DriverHomeState extends State<DriverHome> {
               title: Text(online ? tr('online') : tr('offline'),
                   style: TextStyle(fontWeight: FontWeight.w800, color: online ? KA.goldLight : KA.muted)),
               value: online,
-              onChanged: (v) => setState(() => online = v),
+              onChanged: (v) {
+                setState(() => online = v);
+                _push();
+              },
             ),
           ),
           const SizedBox(height: 12),

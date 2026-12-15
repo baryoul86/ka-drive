@@ -1,13 +1,19 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+
+import 'backend.dart';
+import 'geo.dart';
+import 'real_map.dart';
 
 import 'i18n.dart';
 import 'register.dart';
 import 'tarifs.dart';
 import 'theme.dart';
 
-/// 3 · Proposer un prix
+/// 3 · Proposer un prix — GPS réel, carte réelle, distance routière réelle.
 class PriceScreen extends StatefulWidget {
   const PriceScreen({super.key});
   @override
@@ -16,22 +22,30 @@ class PriceScreen extends StatefulWidget {
 
 class _PriceScreenState extends State<PriceScreen> {
   final t = Tarifs.instance;
-  String city = Profile.instance.city;
-  double km = 6.2;
-  bool night = Tarifs.isNight(DateTime.now());
+  final mapCtrl = MapController();
+  final searchCtrl = TextEditingController();
+  String? gpsError;
+  bool locating = true;
+  LatLng? me;
+  String fromLabel = '';
+  LatLng? dest;
+  String destLabel = '';
+  RouteInfo? info;
+  bool routing = false;
+  List<Place> results = [];
   int? offer;
-  final fromCtrl = TextEditingController(text: 'Maârif, Bd Zerktouni');
-  final toCtrl = TextEditingController(text: 'Morocco Mall, Ain Diab');
 
-  DateTime get _at => DateTime(2026, 1, 1, night ? 22 : 12);
-  int get minP => t.minPrice(city, km, at: _at);
-  int get taxiP => t.taxiPrice(city, km, at: _at);
+  String get city => me == null ? Profile.instance.city : nearestCity(me!);
+  bool get inZone => me == null || const Distance().as(LengthUnit.Kilometer, me!, cityCenters[city]!) < 60;
+  int get taxiP => info == null ? 0 : t.taxiPrice(city, info!.km);
+  int get minP => info == null ? 0 : t.minPrice(city, info!.km);
   int get current => (offer == null || offer! < minP) ? minP : offer!;
 
   @override
   void initState() {
     super.initState();
     t.addListener(_refresh);
+    _locate();
   }
 
   void _refresh() => setState(() {});
@@ -39,122 +53,243 @@ class _PriceScreenState extends State<PriceScreen> {
   @override
   void dispose() {
     t.removeListener(_refresh);
-    fromCtrl.dispose();
-    toCtrl.dispose();
+    searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _locate() async {
+    setState(() {
+      locating = true;
+      gpsError = null;
+    });
+    try {
+      final r = await currentPosition();
+      if (!mounted) return;
+      if (r.error != null) {
+        setState(() {
+          gpsError = r.error;
+          locating = false;
+        });
+        return;
+      }
+      setState(() {
+        me = r.position;
+        locating = false;
+      });
+      fromLabel = await placeName(r.position!);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          gpsError = 'service_off';
+          locating = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _setDest(LatLng p, [String? label]) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      dest = p;
+      destLabel = label ?? '…';
+      results = [];
+      routing = true;
+      offer = null;
+    });
+    final r = await route(me!, p);
+    final name = label ?? await placeName(p);
+    if (!mounted) return;
+    setState(() {
+      info = r;
+      destLabel = name;
+      routing = false;
+    });
+    mapCtrl.fitCamera(CameraFit.coordinates(coordinates: [me!, p], padding: const EdgeInsets.fromLTRB(40, 140, 40, 380)));
+  }
+
+  Future<void> _search(String q) async {
+    final r = await searchPlaces(q, near: me);
+    if (mounted) setState(() => results = r);
   }
 
   @override
   Widget build(BuildContext context) {
-    final atMin = current <= minP;
     return Scaffold(
-      appBar: AppBar(title: const Text('KA DRIVE'), actions: const [LangPicker()]),
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
-          ClipRRect(borderRadius: BorderRadius.circular(18), child: const DemoMap(height: 170)),
-          const SizedBox(height: 16),
-          Text(tr('where'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 12),
-          _field(fromCtrl, tr('from'), Icons.radio_button_checked),
-          const SizedBox(height: 8),
-          _field(toCtrl, tr('to'), Icons.square_rounded),
-          const SizedBox(height: 12),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'casablanca', label: Text('Casablanca')),
-              ButtonSegment(value: 'rabat', label: Text('Rabat')),
-            ],
-            selected: {city},
-            onSelectionChanged: (s) => setState(() {
-              city = s.first;
-              offer = null;
-            }),
-            style: ButtonStyle(
-              backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? KA.goldBorder : KA.surface),
-              foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? KA.goldLight : KA.muted),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(children: [
-            Text('${tr('distance')} : ${km.toStringAsFixed(1).replaceAll('.', ',')} km', style: const TextStyle(color: KA.muted, fontSize: 13)),
-            const Spacer(),
-            Text('${tr('taxi')} : ', style: const TextStyle(color: KA.muted, fontSize: 13)),
-            Text(mad(taxiP), style: const TextStyle(color: KA.muted, fontSize: 13, decoration: TextDecoration.lineThrough)),
-          ]),
-          Slider(
-            value: km,
-            min: 1,
-            max: 40,
-            divisions: 78,
-            onChanged: (v) => setState(() {
-              km = v;
-              offer = null;
-            }),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(tr('night'), style: const TextStyle(fontSize: 14)),
-            value: night,
-            onChanged: (v) => setState(() {
-              night = v;
-              offer = null;
-            }),
-          ),
-          KCard(
-            goldEdge: true,
-            padding: const EdgeInsets.all(16),
-            child: Column(children: [
-              Text(tr('your_offer'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1, color: KA.muted)),
-              const SizedBox(height: 8),
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                _round(Icons.remove, atMin ? null : () => setState(() => offer = current - 1)),
-                Text(mad(current), style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: KA.goldLight)),
-                _round(Icons.add, () => setState(() => offer = current + 1)),
+      appBar: AppBar(title: const Text('KA DRIVE'), actions: [
+        const LangPicker(),
+        IconButton(
+          tooltip: tr('signout'),
+          icon: const Icon(Icons.logout, color: KA.muted),
+          onPressed: () async {
+            await Backend.signOut();
+            if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+          },
+        ),
+      ]),
+      body: locating
+          ? Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const CircularProgressIndicator(color: KA.gold),
+                const SizedBox(height: 16),
+                Text(tr('locating'), style: const TextStyle(color: KA.muted)),
               ]),
-              const SizedBox(height: 10),
-              Text('${tr('min_price')} : ${mad(minP)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: KA.goldLight)),
-              Text(tr('less_than_taxi'), style: const TextStyle(fontSize: 12, color: KA.muted)),
-              if (atMin) ...[
-                const SizedBox(height: 6),
-                Text(tr('cant_lower'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KA.danger)),
-              ],
-            ]),
-          ),
-          const SizedBox(height: 12),
-          Row(children: [
-            const Icon(Icons.payments_outlined, color: KA.gold, size: 18),
-            const SizedBox(width: 8),
-            Text(tr('cash'), style: const TextStyle(color: Color(0xFFD8D2C4), fontWeight: FontWeight.w600)),
-          ]),
-          const SizedBox(height: 16),
-          GoldButton(
-            label: tr('find_driver'),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => OffersScreen(from: fromCtrl.text, to: toCtrl.text, km: km, offer: current, min: minP),
-              ),
-            ),
-          ),
-        ]),
-      ),
+            )
+          : gpsError != null
+              ? GpsGate(error: gpsError!, onRetry: _locate)
+              : Stack(children: [
+                  Positioned.fill(
+                    child: KaMap(
+                      controller: mapCtrl,
+                      center: me!,
+                      me: me,
+                      destination: dest,
+                      route: info?.points ?? const [],
+                      onTap: (p) => _setDest(p),
+                    ),
+                  ),
+                  Positioned(left: 16, right: 16, top: 12, child: _searchBox()),
+                  Positioned(
+                    right: 16,
+                    bottom: 330,
+                    child: FloatingActionButton.small(
+                      heroTag: 'me',
+                      backgroundColor: KA.black,
+                      foregroundColor: KA.gold,
+                      tooltip: tr('my_position'),
+                      onPressed: () => mapCtrl.move(me!, 16),
+                      child: const Icon(Icons.my_location),
+                    ),
+                  ),
+                  Align(alignment: Alignment.bottomCenter, child: _panel()),
+                ]),
     );
   }
 
-  Widget _field(TextEditingController c, String label, IconData icon) => TextField(
-        controller: c,
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: Icon(icon, color: KA.gold, size: 16),
-          filled: true,
-          fillColor: KA.surface2,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+  Widget _searchBox() => Column(children: [
+        Material(
+          color: KA.black,
+          borderRadius: BorderRadius.circular(14),
+          child: TextField(
+            controller: searchCtrl,
+            textInputAction: TextInputAction.search,
+            onSubmitted: _search,
+            onChanged: (q) {
+              if (q.length >= 4) _search(q);
+            },
+            decoration: InputDecoration(
+              hintText: tr('search_dest'),
+              prefixIcon: const Icon(Icons.search, color: KA.gold),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: KA.goldBorder)),
+              enabledBorder:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: KA.goldBorder)),
+            ),
+          ),
         ),
-      );
+        if (results.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 6),
+            decoration: BoxDecoration(color: KA.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: KA.border)),
+            child: Column(
+              children: results
+                  .map((p) => ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.place_outlined, color: KA.gold),
+                        title: Text(p.label, maxLines: 2, overflow: TextOverflow.ellipsis),
+                        onTap: () {
+                          searchCtrl.text = p.label;
+                          _setDest(p.point, p.label);
+                        },
+                      ))
+                  .toList(),
+            ),
+          ),
+      ]);
+
+  Widget _panel() {
+    final atMin = current <= minP;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      decoration: const BoxDecoration(
+        color: Color(0xFF111111),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        border: Border(top: BorderSide(color: Color(0xFF2A2410))),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.radio_button_checked, color: KA.gold, size: 16),
+          const SizedBox(width: 10),
+          Expanded(child: Text(fromLabel.isEmpty ? tr('my_position') : fromLabel, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          const Icon(Icons.location_on, color: KA.gold, size: 16),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(dest == null ? tr('tap_map') : destLabel,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: dest == null ? KA.muted : KA.text)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        if (!inZone)
+          Text(tr('out_of_zone'), style: const TextStyle(color: KA.danger, fontWeight: FontWeight.w700))
+        else if (routing)
+          Row(children: [
+            const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: KA.gold)),
+            const SizedBox(width: 10),
+            Text(tr('calculating'), style: const TextStyle(color: KA.muted)),
+          ])
+        else if (info != null) ...[
+          Row(children: [
+            Text('${info!.km.toStringAsFixed(1).replaceAll('.', ',')} km · ${info!.minutes} min · ${t.cities[city]!.name}',
+                style: const TextStyle(color: KA.muted, fontSize: 13)),
+            const Spacer(),
+            Text(mad(taxiP), style: const TextStyle(color: KA.muted, fontSize: 13, decoration: TextDecoration.lineThrough)),
+          ]),
+          const SizedBox(height: 10),
+          KCard(
+            goldEdge: true,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Column(children: [
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                _round(Icons.remove, atMin ? null : () => setState(() => offer = current - 1)),
+                Text(mad(current), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: KA.goldLight)),
+                _round(Icons.add, () => setState(() => offer = current + 1)),
+              ]),
+              const SizedBox(height: 6),
+              Text('${tr('min_price')} : ${mad(minP)}${Tarifs.isNight(DateTime.now()) ? ' · ${tr('night')}' : ''}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KA.goldLight)),
+              if (atMin)
+                Text(tr('cant_lower'), style: const TextStyle(fontSize: 11, color: KA.danger)),
+            ]),
+          ),
+        ] else
+          Text(tr('choose_dest'), style: const TextStyle(color: KA.muted)),
+        const SizedBox(height: 14),
+        GoldButton(
+          label: tr('find_driver'),
+          onPressed: (info == null || routing || !inZone)
+              ? null
+              : () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => OffersScreen(
+                          from: fromLabel.isEmpty ? tr('my_position') : fromLabel,
+                          to: destLabel,
+                          km: info!.km,
+                          offer: current,
+                          min: minP),
+                    ),
+                  ),
+        ),
+      ]),
+    );
+  }
 
   Widget _round(IconData icon, VoidCallback? onTap) => SizedBox(
-        width: 48,
-        height: 48,
+        width: 46,
+        height: 46,
         child: OutlinedButton(
           onPressed: onTap,
           style: OutlinedButton.styleFrom(

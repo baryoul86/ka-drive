@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'backend.dart';
 import 'driver.dart';
 import 'i18n.dart';
 import 'ride.dart';
@@ -57,6 +58,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final plateCtrl = TextEditingController();
   final Map<String, String> photos = {};
   String city = 'casablanca';
+  bool saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    nameCtrl.text = Backend.googleName;
+  }
 
   bool get isDriver => widget.role == Role.driver;
 
@@ -102,7 +110,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final needed = requiredPhotos(widget.role);
     final missing = nameCtrl.text.trim().length < 3 ||
         phoneCtrl.text.replaceAll(RegExp(r'[^0-9]'), '').length < 9 ||
@@ -122,6 +130,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
     p.photos
       ..clear()
       ..addAll(photos);
+    if (Backend.ready && Backend.user != null) {
+      setState(() => saving = true);
+      try {
+        await Backend.saveProfile(
+          role: isDriver ? 'driver' : 'passenger',
+          name: p.name,
+          phone: p.phone,
+          city: city,
+          carModel: p.carModel,
+          plate: p.plate,
+          photos: photos,
+        );
+      } catch (e) {
+        if (mounted) {
+          setState(() => saving = false);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
     final next = isDriver ? const PendingScreen() : const PriceScreen();
     Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => next), (r) => false);
   }
@@ -165,7 +194,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
             children: needed.map(_photoTile).toList(),
           ),
           const SizedBox(height: 20),
-          GoldButton(label: tr('create_account'), onPressed: _submit),
+          saving
+              ? Column(children: [
+                  const CircularProgressIndicator(color: KA.gold),
+                  const SizedBox(height: 8),
+                  Text(tr('uploading'), style: const TextStyle(color: KA.muted)),
+                ])
+              : GoldButton(label: tr('create_account'), onPressed: _submit),
           const SizedBox(height: 12),
           Text(tr('demo_note'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: KA.muted)),
         ]),
