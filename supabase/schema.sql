@@ -61,3 +61,6 @@ create policy "documents : remplacement dans son dossier" on storage.objects
 create policy "documents : lecture de son dossier" on storage.objects
   for select to authenticated
   using (bucket_id = 'documents' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- grant ajouté
+grant update (id) on public.profiles to authenticated;
