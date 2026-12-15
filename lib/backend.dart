@@ -297,4 +297,9 @@ class Backend {
       return null;
     }
   }
+
+  /// Position du passager pendant sa course (visible par le chauffeur).
+  static Future<void> passengerPosition(String rideId, LatLng p) async {
+    await db.rpc('passenger_position', params: {'p_ride': rideId, 'p_lat': p.latitude, 'p_lng': p.longitude});
+  }
 }

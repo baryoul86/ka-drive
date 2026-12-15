@@ -9,6 +9,7 @@ import 'admin_users.dart';
 import 'backend.dart';
 import 'geo.dart';
 import 'real_map.dart';
+import 'settings.dart';
 
 import 'i18n.dart';
 import 'register.dart';
@@ -166,15 +167,7 @@ class _PriceScreenState extends State<PriceScreen> {
             icon: const Icon(Icons.admin_panel_settings_outlined, color: KA.gold),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminHome())),
           ),
-        const LangPicker(),
-        IconButton(
-          tooltip: tr('signout'),
-          icon: const Icon(Icons.logout, color: KA.muted),
-          onPressed: () async {
-            await Backend.signOut();
-            if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
-          },
-        ),
+        const SettingsButton(),
       ]),
       body: locating
           ? Center(
@@ -501,7 +494,16 @@ class _SearchingScreenState extends State<SearchingScreen> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                Text('${o['car_model'] ?? ''} · ${o['plate'] ?? ''}', style: const TextStyle(fontSize: 12, color: KA.muted)),
+                const SizedBox(height: 2),
+                Row(children: [
+                  const Icon(Icons.directions_car, color: KA.gold, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text((o['car_model'] ?? '').toString(),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
+                Text((o['plate'] ?? '').toString(), style: const TextStyle(fontSize: 11, color: KA.muted)),
               ]),
             ),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -541,6 +543,10 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
   Map<String, dynamic>? ride;
   Map<String, dynamic>? contact;
   LatLng? car;
+  LatLng? myPos;
+  bool framed = false;
+  final mapCtrl = MapController();
+  StreamSubscription<LatLng>? posSub;
   Timer? timer;
   bool done = false;
 
@@ -548,12 +554,24 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
   void initState() {
     super.initState();
     _poll();
-    timer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+    timer = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
+    // Ma position en direct, envoyée au chauffeur.
+    currentPosition().then((g) {
+      if (g.position != null) _myPosition(g.position!);
+    }).catchError((_) {});
+    posSub = positionStream().listen(_myPosition, onError: (_) {});
+  }
+
+  void _myPosition(LatLng p) {
+    if (!mounted) return;
+    setState(() => myPos = p);
+    Backend.passengerPosition(widget.rideId, p).catchError((_) {});
   }
 
   @override
   void dispose() {
     timer?.cancel();
+    posSub?.cancel();
     super.dispose();
   }
 
@@ -570,6 +588,14 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
         ride = r;
         car = pos ?? car;
       });
+      if (!framed && car != null) {
+        framed = true;
+        final pickup = LatLng((r['from_lat'] as num).toDouble(), (r['from_lng'] as num).toDouble());
+        try {
+          mapCtrl.fitCamera(CameraFit.coordinates(
+              coordinates: [car!, myPos ?? pickup], padding: const EdgeInsets.fromLTRB(60, 140, 60, 380), maxZoom: 16));
+        } catch (_) {}
+      }
       final st = r['status'];
       if (st == 'completed') {
         done = true;
@@ -597,7 +623,28 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
     final phone = (contact?['phone'] ?? '').toString();
     return Scaffold(
       body: Stack(children: [
-        Positioned.fill(child: KaMap(center: car ?? pickup, zoom: 14, me: pickup, destination: dest, car: car)),
+        Positioned.fill(
+          child: KaMap(
+            controller: mapCtrl,
+            center: car ?? pickup,
+            zoom: 15,
+            me: myPos ?? pickup,
+            pickup: onTrip ? null : pickup,
+            destination: dest,
+            car: car,
+          ),
+        ),
+        Positioned(
+          right: 16,
+          bottom: 330,
+          child: FloatingActionButton.small(
+            heroTag: 'taxi',
+            backgroundColor: KA.black,
+            foregroundColor: KA.gold,
+            onPressed: car == null ? null : () => mapCtrl.move(car!, 16),
+            child: const Icon(Icons.local_taxi),
+          ),
+        ),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -640,7 +687,9 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
               const SizedBox(height: 14),
               KCard(
                 child: Row(children: [
-                  Expanded(child: Text((contact?['car_model'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700))),
+                  const Icon(Icons.directions_car, color: KA.gold, size: 26),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text((contact?['car_model'] ?? '').toString(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(border: Border.all(color: KA.gold, width: 1.5), borderRadius: BorderRadius.circular(8)),

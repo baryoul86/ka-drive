@@ -6,14 +6,16 @@ import 'geo.dart';
 import 'i18n.dart';
 import 'theme.dart';
 
-/// Carte réelle OpenStreetMap, style sombre.
+/// Carte réelle OpenStreetMap (claire, comme un GPS classique).
 class KaMap extends StatelessWidget {
   final MapController? controller;
   final LatLng center;
   final double zoom;
-  final LatLng? me;
+  final LatLng? me; // point bleu : ma position
+  final LatLng? client; // position du client (vue chauffeur)
+  final LatLng? pickup; // point de prise en charge
   final LatLng? destination;
-  final LatLng? car;
+  final LatLng? car; // taxi
   final List<LatLng> route;
   final void Function(LatLng)? onTap;
 
@@ -23,6 +25,8 @@ class KaMap extends StatelessWidget {
     required this.center,
     this.zoom = 15,
     this.me,
+    this.client,
+    this.pickup,
     this.destination,
     this.car,
     this.route = const [],
@@ -39,51 +43,79 @@ class KaMap extends StatelessWidget {
         onTap: onTap == null ? null : (_, p) => onTap!(p),
       ),
       children: [
-        ColorFiltered(
-          // Assombrit la carte pour l'identité noir et doré.
-          colorFilter: const ColorFilter.matrix([
-            -0.55, 0, 0, 0, 200, //
-            0, -0.55, 0, 0, 195, //
-            0, 0, -0.55, 0, 185, //
-            0, 0, 0, 1, 0,
-          ]),
-          child: TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'ma.kadrive.ka_drive',
-          ),
+        TileLayer(
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'ma.kadrive.ka_drive',
         ),
         if (route.length > 1)
-          PolylineLayer(polylines: [Polyline(points: route, strokeWidth: 5, color: KA.gold)]),
+          PolylineLayer(polylines: [
+            Polyline(points: route, strokeWidth: 8, color: const Color(0xFF0B0B0B)),
+            Polyline(points: route, strokeWidth: 5, color: KA.goldDark),
+          ]),
         MarkerLayer(markers: [
-          if (me != null)
+          if (pickup != null)
             Marker(
-              point: me!,
-              width: 28,
-              height: 28,
+              point: pickup!,
+              width: 22,
+              height: 22,
               child: Container(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: KA.black,
-                  border: Border.all(color: KA.gold, width: 4),
+                  color: Colors.white,
+                  border: Border.all(color: KA.black, width: 5),
                 ),
               ),
             ),
           if (destination != null)
             Marker(
               point: destination!,
+              width: 46,
+              height: 46,
+              alignment: Alignment.topCenter,
+              child: const Icon(Icons.location_on, color: KA.black, size: 46),
+            ),
+          if (client != null)
+            Marker(
+              point: client!,
               width: 44,
               height: 44,
-              alignment: Alignment.topCenter,
-              child: const Icon(Icons.location_on, color: KA.gold, size: 44),
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF1A73E8),
+                  border: Border.all(color: Colors.white, width: 3),
+                  boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 6)],
+                ),
+                child: const Icon(Icons.person, color: Colors.white, size: 24),
+              ),
+            ),
+          if (me != null)
+            Marker(
+              point: me!,
+              width: 26,
+              height: 26,
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF1A73E8),
+                  border: Border.all(color: Colors.white, width: 4),
+                  boxShadow: const [BoxShadow(color: Color(0x551A73E8), blurRadius: 10, spreadRadius: 4)],
+                ),
+              ),
             ),
           if (car != null)
             Marker(
               point: car!,
-              width: 40,
-              height: 40,
+              width: 50,
+              height: 50,
               child: Container(
-                decoration: const BoxDecoration(shape: BoxShape.circle, color: KA.goldLight),
-                child: const Icon(Icons.local_taxi, color: KA.black, size: 24),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: KA.black,
+                  border: Border.all(color: KA.gold, width: 3),
+                  boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8)],
+                ),
+                child: const Icon(Icons.local_taxi, color: KA.goldLight, size: 28),
               ),
             ),
         ]),

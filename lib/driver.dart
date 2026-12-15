@@ -8,6 +8,7 @@ import 'backend.dart';
 import 'geo.dart';
 import 'i18n.dart';
 import 'real_map.dart';
+import 'settings.dart';
 import 'register.dart';
 import 'ride.dart';
 import 'tarifs.dart';
@@ -166,17 +167,7 @@ class _DriverHomeState extends State<DriverHome> {
             icon: const Icon(Icons.account_balance_wallet_outlined, color: KA.gold),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EarningsScreen(rides: completed))),
           ),
-          const LangPicker(),
-          IconButton(
-            tooltip: tr('signout'),
-            icon: const Icon(Icons.logout, color: KA.muted),
-            onPressed: () async {
-              timer?.cancel();
-              if (me != null) await Backend.updateDriverLocation(me!.latitude, me!.longitude, false).catchError((_) {});
-              await Backend.signOut();
-              if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
-            },
-          ),
+          const SettingsButton(),
         ],
       ),
       body: SafeArea(
@@ -196,7 +187,7 @@ class _DriverHomeState extends State<DriverHome> {
                               alignment: Alignment.center,
                               child: Text(tr('locating'), style: const TextStyle(color: KA.muted)),
                             )
-                          : KaMap(key: const ValueKey('driver-map'), center: me!, me: me, zoom: 14),
+                          : KaMap(key: const ValueKey('driver-map'), center: me!, car: me, zoom: 15),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -361,7 +352,7 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
   void initState() {
     super.initState();
     _poll();
-    timer = Timer.periodic(const Duration(seconds: 4), (_) => _poll());
+    timer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
     currentPosition().then((r) {
       if (mounted && r.position != null) setState(() => me = r.position);
     }).catchError((_) {});
@@ -422,7 +413,7 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
     final commission = ((r['commission'] ?? Tarifs.instance.commissionFor(price)) as num).toDouble();
     final name = (contact?['name'] ?? r['passenger_name'] ?? '').toString();
     final phone = (contact?['phone'] ?? '').toString();
-    final target = status == 'accepted' ? pickup : dest;
+    final client = r['pax_lat'] == null ? null : _pt(r, 'pax');
     return PopScope(
       canPop: status == 'completed',
       child: Scaffold(
@@ -432,7 +423,16 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
         ),
         body: SafeArea(
           child: Column(children: [
-            Expanded(child: KaMap(center: me ?? pickup, zoom: 14, me: status == 'accepted' ? pickup : null, destination: target, car: me)),
+            Expanded(
+              child: KaMap(
+                center: me ?? pickup,
+                zoom: 15,
+                client: client,
+                pickup: status == 'accepted' ? pickup : null,
+                destination: status == 'accepted' ? null : dest,
+                car: me,
+              ),
+            ),
             Container(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
               decoration: const BoxDecoration(color: Color(0xFF111111), borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
