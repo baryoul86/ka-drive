@@ -7,9 +7,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
-/// Adresse de retour après la connexion Google (déclarée dans AndroidManifest).
-const authRedirect = 'kadrive://login-callback';
-
 class Backend {
   static bool get ready => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 
@@ -21,21 +18,34 @@ class Backend {
   static SupabaseClient get db => Supabase.instance.client;
   static User? get user => ready ? db.auth.currentUser : null;
 
-  /// Ouvre la page de connexion Google ; l'app reçoit la session au retour.
-  static Future<void> signInWithGoogle() async {
-    await db.auth.signInWithOAuth(OAuthProvider.google, redirectTo: authRedirect);
+  /// Identifiant interne à partir du téléphone (aucun e-mail n'est envoyé).
+  static String phoneDigits(String phone) {
+    var d = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (d.startsWith('00')) d = d.substring(2);
+    if (d.startsWith('0')) d = '212${d.substring(1)}';
+    return d;
+  }
+
+  static String _loginEmail(String phone) => '${phoneDigits(phone)}@users.ka-drive.app';
+
+  /// Création du compte : téléphone + mot de passe.
+  static Future<void> signUp(String phone, String password) async {
+    final r = await db.auth.signUp(email: _loginEmail(phone), password: password, data: {'phone': phone});
+    if (r.session == null) {
+      // Si la confirmation par e-mail est active, on tente la connexion directe.
+      await db.auth.signInWithPassword(email: _loginEmail(phone), password: password);
+    }
+  }
+
+  /// Connexion : téléphone + mot de passe.
+  static Future<void> signIn(String phone, String password) async {
+    await db.auth.signInWithPassword(email: _loginEmail(phone), password: password);
   }
 
   static Stream<AuthState> get authChanges => db.auth.onAuthStateChange;
 
   static Future<void> signOut() async {
     if (ready) await db.auth.signOut();
-  }
-
-  /// Nom fourni par Google, s'il existe.
-  static String get googleName {
-    final m = user?.userMetadata ?? const {};
-    return (m['full_name'] ?? m['name'] ?? '').toString();
   }
 
   /// Profil existant (ou null).

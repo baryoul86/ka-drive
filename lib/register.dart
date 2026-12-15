@@ -64,7 +64,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   void initState() {
     super.initState();
-    nameCtrl.text = Backend.googleName;
+    if (p.phone.isNotEmpty) phoneCtrl.text = p.phone;
   }
 
   bool get isDriver => widget.role == Role.driver;

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'admin.dart';
@@ -28,7 +26,7 @@ class KaDriveApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: KA.theme(),
         builder: (context, child) => Directionality(textDirection: appDirection, child: child!),
-        home: const LanguageScreen(),
+        home: const StartScreen(),
       ),
     );
   }
@@ -119,7 +117,54 @@ class RoleScreen extends StatelessWidget {
   }
 }
 
-/// 3 · Connexion Google, puis inscription (ou accueil si déjà inscrit)
+/// Ouvre l'accueil qui correspond au profil enregistré.
+Future<Widget?> homeForSavedUser() async {
+  if (!Backend.ready || Backend.user == null) return null;
+  Map<String, dynamic>? profile;
+  try {
+    profile = await Backend.myProfile();
+  } catch (_) {
+    return null;
+  }
+  if (profile == null) return null;
+  final driver = profile['role'] == 'driver';
+  final p = Profile.instance
+    ..role = driver ? Role.driver : Role.passenger
+    ..name = (profile['full_name'] ?? '').toString()
+    ..phone = (profile['phone'] ?? '').toString()
+    ..city = (profile['city'] ?? 'Casablanca').toString();
+  p.carModel = (profile['car_model'] ?? '').toString();
+  p.plate = (profile['plate'] ?? '').toString();
+  return driver ? const DriverHome() : const PriceScreen();
+}
+
+/// Au démarrage : si la personne est déjà connectée, elle va directement à son accueil.
+class StartScreen extends StatefulWidget {
+  const StartScreen({super.key});
+  @override
+  State<StartScreen> createState() => _StartScreenState();
+}
+
+class _StartScreenState extends State<StartScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _go();
+  }
+
+  Future<void> _go() async {
+    final home = await homeForSavedUser();
+    if (!mounted) return;
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => home ?? const LanguageScreen()));
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+        body: Center(child: KaLogo(size: 0.7)),
+      );
+}
+
+/// 3 · Compte : téléphone + mot de passe (créer ou se connecter)
 class LoginScreen extends StatefulWidget {
   final Role role;
   const LoginScreen({super.key, required this.role});
@@ -128,63 +173,74 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  StreamSubscription? sub;
-  bool waiting = false;
-  bool routed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (Backend.ready) {
-      sub = Backend.authChanges.listen((s) {
-        if (s.session != null) _afterLogin();
-      });
-      if (Backend.user != null) WidgetsBinding.instance.addPostFrameCallback((_) => _afterLogin());
-    }
-  }
+  bool createMode = true;
+  bool busy = false;
+  bool hide = true;
+  final phoneCtrl = TextEditingController(text: '+212 ');
+  final passCtrl = TextEditingController();
+  final pass2Ctrl = TextEditingController();
 
   @override
   void dispose() {
-    sub?.cancel();
+    phoneCtrl.dispose();
+    passCtrl.dispose();
+    pass2Ctrl.dispose();
     super.dispose();
   }
 
-  Future<void> _google() async {
+  void _msg(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  Future<void> _submit() async {
+    final phone = phoneCtrl.text.trim();
+    if (Backend.phoneDigits(phone).length < 11) {
+      _msg(tr('fill_all'));
+      return;
+    }
+    if (passCtrl.text.length < 6) {
+      _msg(tr('password_short'));
+      return;
+    }
+    if (createMode && passCtrl.text != pass2Ctrl.text) {
+      _msg(tr('password_mismatch'));
+      return;
+    }
+
+    Profile.instance.phone = phone;
     if (!Backend.ready) {
       // Mode démo (aucun serveur configuré).
       Navigator.push(context, MaterialPageRoute(builder: (_) => RegisterScreen(role: widget.role)));
       return;
     }
-    setState(() => waiting = true);
+    setState(() => busy = true);
     try {
-      await Backend.signInWithGoogle();
-    } catch (e) {
-      if (mounted) {
-        setState(() => waiting = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+      if (createMode) {
+        await Backend.signUp(phone, passCtrl.text);
+      } else {
+        await Backend.signIn(phone, passCtrl.text);
       }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => busy = false);
+      final t = e.toString().toLowerCase();
+      if (t.contains('already') || t.contains('registered') || t.contains('exists')) {
+      _msg(tr('phone_taken'));
+      return;
     }
-  }
-
-  Future<void> _afterLogin() async {
-    if (routed || !mounted) return;
-    routed = true;
-    Map<String, dynamic>? profile;
-    try {
-      profile = await Backend.myProfile();
-    } catch (_) {}
+      if (t.contains('invalid login') || t.contains('credentials')) {
+      _msg(tr('bad_login'));
+      return;
+    }
+      {
+      _msg('${tr('error')} : $e');
+      return;
+    }
+    }
     if (!mounted) return;
-    final role = widget.role == Role.driver ? 'driver' : 'passenger';
-    if (profile != null && profile['role'] == role) {
-      final p = Profile.instance
-        ..role = widget.role
-        ..name = (profile['full_name'] ?? '').toString()
-        ..phone = (profile['phone'] ?? '').toString()
-        ..city = (profile['city'] ?? 'Casablanca').toString();
-      p.carModel = (profile['car_model'] ?? '').toString();
-      p.plate = (profile['plate'] ?? '').toString();
-      final Widget next = widget.role == Role.driver ? const DriverHome() : const PriceScreen();
-      Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => next), (r) => r.isFirst);
+    final home = await homeForSavedUser();
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (home != null) {
+      Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => home), (r) => false);
     } else {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => RegisterScreen(role: widget.role)));
     }
@@ -193,53 +249,52 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final role = widget.role;
+    InputDecoration deco(String label, IconData icon, {Widget? suffix}) => InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon, color: KA.gold),
+          suffixIcon: suffix,
+          filled: true,
+          fillColor: KA.surface2,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+        );
+    final eye = IconButton(
+      icon: Icon(hide ? Icons.visibility_outlined : Icons.visibility_off_outlined, color: KA.muted),
+      onPressed: () => setState(() => hide = !hide),
+    );
     return Scaffold(
       appBar: AppBar(title: Text(role == Role.driver ? tr('signup_driver') : tr('signup_passenger'))),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const SizedBox(height: 24),
-            const Center(child: KaLogo(size: 0.6)),
-            const SizedBox(height: 28),
-            Text(tr('welcome'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            Text(tr('login_text'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, height: 1.5, color: KA.muted)),
-            const SizedBox(height: 12),
-            Text(tr('step_google'), textAlign: TextAlign.center, style: const TextStyle(color: KA.gold, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 28),
-            SizedBox(
-              height: 56,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: const Color(0xFF1F1F1F),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                onPressed: waiting ? null : _google,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('G', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
-                  const SizedBox(width: 12),
-                  Text(tr('google'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                ]),
-              ),
-            ),
-            if (waiting) ...[
-              const SizedBox(height: 16),
-              Text(tr('google_wait'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted)),
-              TextButton(onPressed: () => setState(() => waiting = false), child: Text(tr('retry'))),
+        child: ListView(padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), children: [
+          const SizedBox(height: 8),
+          const Center(child: KaLogo(size: 0.55)),
+          const SizedBox(height: 20),
+          SegmentedButton<bool>(
+            segments: [
+              ButtonSegment(value: true, label: Text(tr('create_tab'))),
+              ButtonSegment(value: false, label: Text(tr('login_tab'))),
             ],
-            const Spacer(),
-            if (!Backend.ready)
-              KCard(
-                child: Row(children: [
-                  const Icon(Icons.info_outline, color: KA.gold, size: 18),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(tr('demo_note'), style: const TextStyle(fontSize: 12, height: 1.5, color: KA.muted))),
-                ]),
-              ),
-          ]),
-        ),
+            selected: {createMode},
+            onSelectionChanged: (s) => setState(() => createMode = s.first),
+          ),
+          const SizedBox(height: 14),
+          Text(tr('auth_intro'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted, height: 1.5)),
+          const SizedBox(height: 16),
+          TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: deco(tr('phone'), Icons.phone_outlined)),
+          const SizedBox(height: 10),
+          TextField(controller: passCtrl, obscureText: hide, decoration: deco(tr('password'), Icons.lock_outline, suffix: eye)),
+          if (createMode) ...[
+            const SizedBox(height: 10),
+            TextField(controller: pass2Ctrl, obscureText: hide, decoration: deco(tr('password2'), Icons.lock_outline)),
+          ],
+          const SizedBox(height: 20),
+          busy
+              ? const Center(child: CircularProgressIndicator(color: KA.gold))
+              : GoldButton(label: createMode ? tr('signup_btn') : tr('login_btn'), onPressed: _submit),
+          if (!Backend.ready) ...[
+            const SizedBox(height: 20),
+            Text(tr('demo_note'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: KA.muted)),
+          ],
+        ]),
       ),
     );
   }

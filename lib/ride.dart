@@ -132,7 +132,7 @@ class _PriceScreenState extends State<PriceScreen> {
           icon: const Icon(Icons.logout, color: KA.muted),
           onPressed: () async {
             await Backend.signOut();
-            if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+            if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
           },
         ),
       ]),
