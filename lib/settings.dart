@@ -6,6 +6,7 @@ import 'admin_users.dart';
 import 'backend.dart';
 import 'geo.dart';
 import 'i18n.dart';
+import 'main.dart';
 import 'prefs.dart';
 import 'register.dart';
 import 'tarifs.dart';
@@ -69,6 +70,23 @@ class SettingsScreen extends StatelessWidget {
               ),
             ]),
           ),
+          const SizedBox(height: 12),
+          if (driver)
+            GoldButton(
+              label: Prefs.passengerMode ? tr('driver_mode') : tr('passenger_mode'),
+              icon: Icons.swap_horiz,
+              onPressed: () {
+                Prefs.passengerMode = !Prefs.passengerMode;
+                Prefs.save();
+                Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => homeWidget()), (r) => false);
+              },
+            )
+          else
+            OutlineGoldButton(
+              label: tr('become_driver'),
+              icon: Icons.local_taxi_outlined,
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen(role: Role.driver))),
+            ),
           const SizedBox(height: 18),
           _section(tr('language')),
           KCard(

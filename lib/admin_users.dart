@@ -339,7 +339,7 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     final u = widget.user;
     final driver = u['role'] == 'driver';
     final photos = Map<String, dynamic>.from((u['photos'] ?? {}) as Map);
-    final keys = requiredPhotos(driver ? Role.driver : Role.passenger);
+    final keys = shownPhotos(driver ? Role.driver : Role.passenger);
     final created = DateTime.tryParse((u['created_at'] ?? '').toString())?.toLocal();
     return Scaffold(
       appBar: AppBar(title: Text((u['full_name'] ?? '').toString())),

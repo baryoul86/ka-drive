@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'backend.dart';
 import 'driver.dart';
 import 'geo.dart';
+import 'prefs.dart';
 import 'i18n.dart';
 import 'ride.dart';
 import 'theme.dart';
@@ -56,10 +57,14 @@ class Profile {
   }
 }
 
-/// Photos demandées selon le rôle.
-List<String> requiredPhotos(Role r) => r == Role.passenger
+/// Photos affichées selon le rôle (pour le passager, la photo est facultative).
+List<String> shownPhotos(Role r) => r == Role.passenger
     ? ['profile_photo']
     : ['profile_photo', 'cin_front', 'cin_back', 'license', 'registration', 'insurance', 'car_photo'];
+
+/// Photos obligatoires selon le rôle.
+List<String> requiredPhotos(Role r) =>
+    r == Role.passenger ? [] : ['profile_photo', 'cin_front', 'cin_back', 'license', 'registration', 'insurance', 'car_photo'];
 
 const Map<String, IconData> photoIcons = {
   'profile_photo': Icons.face_outlined,
@@ -97,6 +102,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
   void initState() {
     super.initState();
     if (p.phone.isNotEmpty) phoneCtrl.text = p.phone;
+    if (p.name.isNotEmpty) nameCtrl.text = p.name;
+    if (moroccoCities.containsKey(p.city)) city = p.city;
+    if (p.carModel.isNotEmpty) carCtrl.text = p.carModel;
+    if (p.plate.isNotEmpty) plateCtrl.text = p.plate;
+    if (p.carColor.isNotEmpty) colorCtrl.text = p.carColor;
+    if (p.carYear != null) yearCtrl.text = '${p.carYear}';
+    vehicleType = p.vehicleType;
   }
 
   bool get isDriver => widget.role == Role.driver;
@@ -146,7 +158,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _submit() async {
-    final needed = requiredPhotos(widget.role);
+    final needed = requiredPhotos(widget.role).where((k) => !(k == 'profile_photo' && p.photoPath != null)).toList();
     final missing = nameCtrl.text.trim().length < 3 ||
         phoneCtrl.text.replaceAll(RegExp(r'[^0-9]'), '').length < 9 ||
         (isDriver && (carCtrl.text.trim().isEmpty || plateCtrl.text.trim().isEmpty)) ||
@@ -193,6 +205,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         return;
       }
     }
+    if (isDriver) {
+      Prefs.passengerMode = false;
+      Prefs.save();
+    }
     if (!mounted) return;
     final next = isDriver ? const PendingScreen() : const PriceScreen();
     Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => next), (r) => false);
@@ -200,7 +216,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final needed = requiredPhotos(widget.role);
+    final needed = shownPhotos(widget.role);
     return Scaffold(
       appBar: AppBar(title: Text(isDriver ? tr('signup_driver') : tr('signup_passenger')), actions: const [LangPicker()]),
       body: SafeArea(
@@ -237,9 +253,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             _field(plateCtrl, tr('plate'), Icons.pin_outlined),
           ],
           const SizedBox(height: 8),
-          Text(tr('photos_title'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          Text(isDriver ? tr('photos_title') : tr('photo_optional'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
-          Text(tr('photos_hint'), style: const TextStyle(fontSize: 12, color: KA.muted)),
+          Text(isDriver ? tr('photos_hint') : tr('photo_optional_hint'), style: const TextStyle(fontSize: 12, color: KA.muted)),
           const SizedBox(height: 12),
           GridView.count(
             crossAxisCount: 2,
@@ -298,7 +314,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           Padding(
             padding: const EdgeInsets.all(10),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(path != null ? Icons.check_circle : photoIcons[key], color: KA.gold, size: 30),
+              Icon(path != null || (key == 'profile_photo' && p.photoPath != null) ? Icons.check_circle : photoIcons[key], color: KA.gold, size: 30),
               const SizedBox(height: 8),
               Text(tr(key), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
               if (path == null) ...[

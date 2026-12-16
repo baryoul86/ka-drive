@@ -72,7 +72,12 @@ class Backend {
     int? carYear,
   }) async {
     final u = user!;
-    final paths = <String, String>{};
+    // Garde les photos déjà envoyées (ex. passager qui devient chauffeur).
+    final existing = await db.from('profiles').select('photos').eq('id', u.id).maybeSingle();
+    final paths = <String, String>{
+      if (existing != null && existing['photos'] is Map)
+        for (final e in (existing['photos'] as Map).entries) e.key.toString(): e.value.toString(),
+    };
     for (final e in photos.entries) {
       final path = '${u.id}/${e.key}.jpg';
       await db.storage.from('documents').upload(
