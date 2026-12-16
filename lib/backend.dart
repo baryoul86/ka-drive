@@ -67,6 +67,9 @@ class Backend {
     required String carModel,
     required String plate,
     required Map<String, String> photos,
+    String vehicleType = 'course',
+    String carColor = '',
+    int? carYear,
   }) async {
     final u = user!;
     final paths = <String, String>{};
@@ -89,6 +92,9 @@ class Backend {
       'car_model': carModel.isEmpty ? null : carModel,
       'plate': plate.isEmpty ? null : plate,
       'photos': paths,
+      'vehicle_type': vehicleType,
+      'car_color': carColor.isEmpty ? null : carColor,
+      'car_year': carYear,
     });
   }
 
@@ -129,6 +135,8 @@ class Backend {
           t.absoluteMin = (st['abs_min'] as num).toDouble();
           t.nightSurcharge = (st['night_surcharge'] as num).toDouble();
           t.commission = (st['commission'] as num).toDouble();
+          t.confortFactor = ((st['confort_factor'] ?? 1.3) as num).toDouble();
+          t.motoFactor = ((st['moto_factor'] ?? 0.6) as num).toDouble();
         }
       });
     } catch (_) {}
@@ -141,7 +149,14 @@ class Backend {
     final a = await db.from('tariffs').update({'base': c.base, 'per_km': c.perKm}).eq('zone', zone).select();
     final b = await db
         .from('app_settings')
-        .update({'discount': t.discount, 'abs_min': t.absoluteMin, 'night_surcharge': t.nightSurcharge, 'commission': t.commission})
+        .update({
+          'discount': t.discount,
+          'abs_min': t.absoluteMin,
+          'night_surcharge': t.nightSurcharge,
+          'commission': t.commission,
+          'confort_factor': t.confortFactor,
+          'moto_factor': t.motoFactor,
+        })
         .eq('id', 1)
         .select();
     if (a.isEmpty || b.isEmpty) throw Exception('admin_only');
@@ -159,10 +174,12 @@ class Backend {
     required double km,
     required int minutes,
     required int offer,
+    String category = 'course',
   }) async {
     final r = await db
         .from('rides')
         .insert({
+          'category': category,
           'zone': zone,
           'city': city,
           'from_lat': from.latitude,
@@ -301,5 +318,73 @@ class Backend {
   /// Position du passager pendant sa course (visible par le chauffeur).
   static Future<void> passengerPosition(String rideId, LatLng p) async {
     await db.rpc('passenger_position', params: {'p_ride': rideId, 'p_lat': p.latitude, 'p_lng': p.longitude});
+  }
+
+  // ---------- Notes, voitures proches, historique, portefeuille ----------
+
+  static Future<void> rateRide(String rideId, int stars) async {
+    await db.rpc('rate_ride', params: {'p_ride': rideId, 'p_stars': stars});
+  }
+
+  static Future<List<LatLng>> nearbyDrivers(LatLng p, String category) async {
+    try {
+      final rows = await db.rpc('nearby_drivers', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_category': category});
+      return [for (final r in rows as List) LatLng((r['lat'] as num).toDouble(), (r['lng'] as num).toDouble())];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Mes courses (passager ou chauffeur), les plus récentes d'abord.
+  static Future<List<Map<String, dynamic>>> myRides() async => List<Map<String, dynamic>>.from(await db
+      .from('rides')
+      .select()
+      .or('passenger_id.eq.${user!.id},driver_id.eq.${user!.id}')
+      .inFilter('status', ['completed', 'cancelled'])
+      .order('created_at', ascending: false)
+      .limit(100));
+
+  /// Destinations récentes du passager (sans doublons).
+  static Future<List<Map<String, dynamic>>> recentDestinations() async {
+    final rows = await db
+        .from('rides')
+        .select('to_label,to_lat,to_lng')
+        .eq('passenger_id', user!.id)
+        .order('created_at', ascending: false)
+        .limit(30);
+    final seen = <String>{};
+    final out = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final label = (r['to_label'] ?? '').toString();
+      if (label.isEmpty || !seen.add(label)) continue;
+      out.add(r);
+      if (out.length == 5) break;
+    }
+    return out;
+  }
+
+  static Future<List<Map<String, dynamic>>> myPayments([String? driverId]) async =>
+      List<Map<String, dynamic>>.from(await db
+          .from('driver_payments')
+          .select()
+          .eq('driver_id', driverId ?? user!.id)
+          .order('created_at', ascending: false));
+
+  static Future<void> adminAddPayment(String driverId, double amount) async {
+    await db.from('driver_payments').insert({'driver_id': driverId, 'amount': amount, 'note': 'Paiement commission'});
+  }
+
+  static Future<List<Map<String, dynamic>>> driverCompletedRides(String driverId) async =>
+      List<Map<String, dynamic>>.from(
+          await db.from('rides').select('final_price,commission').eq('driver_id', driverId).eq('status', 'completed'));
+
+  /// Mise à jour du profil (véhicule, objectif…).
+  static Future<void> updateMyProfile(Map<String, dynamic> values) async {
+    await db.from('profiles').update(values).eq('id', user!.id);
+  }
+
+  static Future<void> uploadPhoto(String key, String filePath) async {
+    await db.storage.from('documents').upload('${user!.id}/$key.jpg', File(filePath),
+        fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
   }
 }

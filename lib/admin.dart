@@ -28,6 +28,8 @@ class _AdminScreenState extends State<AdminScreen> {
       'min': TextEditingController(text: _n(t.absoluteMin)),
       'night': TextEditingController(text: _n(t.nightSurcharge * 100)),
       'commission': TextEditingController(text: _n(t.commission * 100)),
+      'confort': TextEditingController(text: _n(t.confortFactor)),
+      'moto': TextEditingController(text: _n(t.motoFactor)),
     };
     _loadCity();
     Backend.loadTariffs().then((_) {
@@ -38,6 +40,8 @@ class _AdminScreenState extends State<AdminScreen> {
         c['min']!.text = _n(t.absoluteMin);
         c['night']!.text = _n(t.nightSurcharge * 100);
         c['commission']!.text = _n(t.commission * 100);
+        c['confort']!.text = _n(t.confortFactor);
+        c['moto']!.text = _n(t.motoFactor);
       });
     });
   }
@@ -67,6 +71,8 @@ class _AdminScreenState extends State<AdminScreen> {
       t.absoluteMin = _p('min', t.absoluteMin);
       t.nightSurcharge = _p('night', t.nightSurcharge * 100) / 100;
       t.commission = _p('commission', t.commission * 100) / 100;
+      t.confortFactor = _p('confort', t.confortFactor);
+      t.motoFactor = _p('moto', t.motoFactor);
     });
     setState(() {});
     if (Backend.ready && Backend.user != null) {
@@ -110,6 +116,8 @@ class _AdminScreenState extends State<AdminScreen> {
           _row('min', tr('abs_min'), 'MAD'),
           _row('night', tr('night_s'), '%'),
           _row('commission', tr('commission'), '%'),
+          _row('confort', tr('confort_factor'), '×'),
+          _row('moto', tr('moto_factor'), '×'),
           const SizedBox(height: 8),
           KCard(
             goldEdge: true,

@@ -6,11 +6,12 @@ import 'admin_users.dart';
 import 'backend.dart';
 import 'geo.dart';
 import 'i18n.dart';
+import 'prefs.dart';
 import 'register.dart';
 import 'tarifs.dart';
 import 'theme.dart';
 
-const appVersion = '0.5.0';
+const appVersion = '0.6.0';
 
 /// Bouton « Paramètres » pour les barres du haut.
 class SettingsButton extends StatelessWidget {
@@ -102,6 +103,51 @@ class SettingsScreen extends StatelessWidget {
                 onTap: openAppSettings,
               ),
             ]),
+          ),
+          const SizedBox(height: 18),
+          _section(tr('ride_requests')),
+          StatefulBuilder(
+            builder: (context, setLocal) => KCard(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Column(children: [
+                if (driver)
+                  SwitchListTile(
+                    secondary: const Icon(Icons.notifications_active_outlined, color: KA.gold),
+                    title: Text(tr('sound_requests')),
+                    subtitle: Text(tr('sound_requests_text'), style: const TextStyle(color: KA.muted, fontSize: 12)),
+                    value: Prefs.sound,
+                    onChanged: (v) => setLocal(() {
+                      Prefs.sound = v;
+                      Prefs.save();
+                    }),
+                  ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.bolt, color: KA.gold),
+                  title: Text(tr('auto_accept_on')),
+                  value: Prefs.autoAccept,
+                  onChanged: (v) => setLocal(() {
+                    Prefs.autoAccept = v;
+                    Prefs.save();
+                  }),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.navigation_outlined, color: KA.gold),
+                  title: Text(tr('navigator')),
+                  trailing: SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 'google', label: Text('Maps')),
+                      ButtonSegment(value: 'waze', label: Text('Waze')),
+                    ],
+                    selected: {Prefs.navigator},
+                    onSelectionChanged: (v) => setLocal(() {
+                      Prefs.navigator = v.first;
+                      Prefs.save();
+                    }),
+                  ),
+                ),
+              ]),
+            ),
           ),
           const SizedBox(height: 18),
           _section(tr('fares')),

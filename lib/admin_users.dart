@@ -4,6 +4,7 @@ import 'admin.dart';
 import 'backend.dart';
 import 'i18n.dart';
 import 'register.dart';
+import 'tarifs.dart';
 import 'theme.dart';
 
 /// Espace administrateur : utilisateurs + tarifs.
@@ -244,12 +245,63 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
   bool busy = false;
   int? rides;
 
+  double? commissions;
+  double? paid;
+
   @override
   void initState() {
     super.initState();
     Backend.adminRideCount(widget.user['id'] as String).then((n) {
       if (mounted) setState(() => rides = n);
     }).catchError((_) {});
+    if (widget.user['role'] == 'driver') _loadWallet();
+  }
+
+  Future<void> _loadWallet() async {
+    try {
+      final id = widget.user['id'] as String;
+      final r = await Backend.driverCompletedRides(id);
+      final p = await Backend.myPayments(id);
+      if (!mounted) return;
+      setState(() {
+        commissions = r.fold<double>(0, (s, x) => s + ((x['commission'] ?? 0) as num).toDouble());
+        paid = p.fold<double>(0, (s, x) => s + ((x['amount'] ?? 0) as num).toDouble());
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _addPayment() async {
+    final ctrl = TextEditingController();
+    final v = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: KA.surface,
+        title: Text(tr('add_payment')),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: tr('amount'), suffixText: 'MAD'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('cancel'))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: KA.gold, foregroundColor: KA.black),
+            onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text.trim().replaceAll(',', '.'))),
+            child: Text(tr('save')),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (v == null || v <= 0) return;
+    try {
+      await Backend.adminAddPayment(widget.user['id'] as String, v);
+      await _loadWallet();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('saved'))));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+    }
   }
 
   Future<void> _set(String s) async {
@@ -314,8 +366,26 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                 _line(tr('registered_on'),
                     '${created.day.toString().padLeft(2, '0')}/${created.month.toString().padLeft(2, '0')}/${created.year}'),
               _line(tr('trips'), rides == null ? '…' : '$rides'),
+              _line(tr('rating'), '★ ${((u['rating_avg'] ?? 5) as num).toStringAsFixed(2)} (${u['rating_count'] ?? 0})'),
+              if (driver) _line(tr('vehicle_type'), tr('cat_${u['vehicle_type'] ?? 'course'}')),
+              if (driver && (u['car_color'] ?? '').toString().isNotEmpty) _line(tr('car_color'), '${u['car_color']}'),
             ]),
           ),
+          if (driver) ...[
+            const SizedBox(height: 16),
+            KCard(
+              goldEdge: true,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(tr('payments_admin'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                _line(tr('commissions_total'), commissions == null ? '…' : mad(commissions!)),
+                _line(tr('paid_total'), paid == null ? '…' : mad(paid!)),
+                _line(tr('balance'), (commissions == null || paid == null) ? '…' : mad(paid! - commissions!)),
+                const SizedBox(height: 8),
+                OutlineGoldButton(label: tr('add_payment'), icon: Icons.payments_outlined, onPressed: _addPayment),
+              ]),
+            ),
+          ],
           const SizedBox(height: 16),
           Text(tr('photos_title'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),

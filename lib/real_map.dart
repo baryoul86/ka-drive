@@ -17,6 +17,7 @@ class KaMap extends StatelessWidget {
   final LatLng? destination;
   final LatLng? car; // taxi
   final List<LatLng> route;
+  final List<LatLng> cars; // voitures en ligne à proximité
   final void Function(LatLng)? onTap;
 
   const KaMap({
@@ -30,6 +31,7 @@ class KaMap extends StatelessWidget {
     this.destination,
     this.car,
     this.route = const [],
+    this.cars = const [],
     this.onTap,
   });
 
@@ -49,10 +51,24 @@ class KaMap extends StatelessWidget {
         ),
         if (route.length > 1)
           PolylineLayer(polylines: [
-            Polyline(points: route, strokeWidth: 8, color: const Color(0xFF0B0B0B)),
-            Polyline(points: route, strokeWidth: 5, color: KA.goldDark),
+            Polyline(points: route, strokeWidth: 9, color: Colors.white),
+            Polyline(points: route, strokeWidth: 6, color: const Color(0xFF1A73E8)),
           ]),
         MarkerLayer(markers: [
+          for (final c in cars)
+            Marker(
+              point: c,
+              width: 34,
+              height: 34,
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white,
+                  border: Border.all(color: KA.black, width: 2),
+                ),
+                child: const Icon(Icons.local_taxi, color: KA.black, size: 20),
+              ),
+            ),
           if (pickup != null)
             Marker(
               point: pickup!,

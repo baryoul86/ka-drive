@@ -1,0 +1,4 @@
+-- Appliquée sur le projet Ka-drive (migration « indrive_features ») :
+-- catégories course/confort/moto, coefficients, notes (rate_ride), compteur de courses,
+-- infos véhicule, voitures à proximité (nearby_drivers), photos de profil visibles,
+-- paiements de commission (driver_payments).

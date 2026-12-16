@@ -26,20 +26,24 @@ class Tarifs extends ChangeNotifier {
   double absoluteMin = 10; // MAD
   double nightSurcharge = 0.5; // +50 % de 20h à 6h
   double commission = 0.10; // 10 % dû par le chauffeur
+  double confortFactor = 1.3; // catégorie Confort
+  double motoFactor = 0.6; // catégorie Moto
+
+  double factor(String category) => category == 'confort' ? confortFactor : category == 'moto' ? motoFactor : 1;
 
   static bool isNight(DateTime t) => t.hour >= 20 || t.hour < 6;
 
   /// Prix du taxi classique, arrondi au dirham.
-  int taxiPrice(String city, double km, {DateTime? at}) {
+  int taxiPrice(String city, double km, {DateTime? at, String category = 'course'}) {
     final c = cities[city] ?? cities['maroc']!;
-    var p = c.base + km * c.perKm;
+    var p = (c.base + km * c.perKm) * factor(category);
     if (isNight(at ?? DateTime.now())) p *= (1 + nightSurcharge);
     return p.round();
   }
 
   /// Prix minimum obligatoire KA DRIVE.
-  int minPrice(String city, double km, {DateTime? at}) {
-    final p = taxiPrice(city, km, at: at) - discount;
+  int minPrice(String city, double km, {DateTime? at, String category = 'course'}) {
+    final p = taxiPrice(city, km, at: at, category: category) - discount;
     return p < absoluteMin ? absoluteMin.round() : p.round();
   }
 

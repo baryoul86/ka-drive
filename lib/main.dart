@@ -4,6 +4,7 @@ import 'admin_users.dart';
 import 'backend.dart';
 import 'driver.dart';
 import 'i18n.dart';
+import 'prefs.dart';
 import 'register.dart';
 import 'ride.dart';
 import 'theme.dart';
@@ -11,6 +12,7 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Backend.init();
+  await Prefs.load();
   runApp(const KaDriveApp());
 }
 
@@ -122,16 +124,9 @@ Future<Widget?> homeForSavedUser() async {
   if (profile == null) return null;
   if (profile['status'] == 'blocked') return const BlockedScreen();
   await Backend.checkAdmin();
-  final driver = profile['role'] == 'driver';
-  final p = Profile.instance
-    ..role = driver ? Role.driver : Role.passenger
-    ..name = (profile['full_name'] ?? '').toString()
-    ..phone = (profile['phone'] ?? '').toString()
-    ..city = (profile['city'] ?? 'Casablanca').toString();
-  p.carModel = (profile['car_model'] ?? '').toString();
-  p.plate = (profile['plate'] ?? '').toString();
+  Profile.instance.fromRow(profile);
   await Backend.loadTariffs();
-  return driver ? const DriverHome() : const PriceScreen();
+  return homeWidget();
 }
 
 /// Au démarrage : si la personne est déjà connectée, elle va directement à son accueil.
@@ -295,3 +290,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
+
+/// Écran principal selon le rôle et le mode choisi.
+Widget homeWidget() =>
+    Profile.instance.isDriver && !Prefs.passengerMode ? const DriverHome() : const PriceScreen();

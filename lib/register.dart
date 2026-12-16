@@ -22,9 +22,38 @@ class Profile {
   String city = 'casablanca';
   String carModel = '';
   String plate = '';
-  final Map<String, String> photos = {}; // clé de photo -> chemin du fichier
+  String vehicleType = 'course';
+  String carColor = '';
+  int? carYear;
+  double rating = 5;
+  int ratingCount = 0;
+  int ridesCount = 0;
+  int dailyGoal = 100;
+  String? photoPath; // photo de profil sur le serveur
+  final Map<String, String> photos = {}; // clé de photo -> chemin du fichier (local)
 
   String get firstName => name.trim().isEmpty ? 'KA DRIVE' : name.trim().split(' ').first;
+  bool get isDriver => role == Role.driver;
+  String get carText => [carModel, carColor].where((x) => x.trim().isNotEmpty).join(' · ');
+
+  /// Remplit le profil depuis la ligne du serveur.
+  void fromRow(Map<String, dynamic> r) {
+    role = r['role'] == 'driver' ? Role.driver : Role.passenger;
+    name = (r['full_name'] ?? '').toString();
+    phone = (r['phone'] ?? '').toString();
+    city = (r['city'] ?? 'Casablanca').toString();
+    carModel = (r['car_model'] ?? '').toString();
+    plate = (r['plate'] ?? '').toString();
+    vehicleType = (r['vehicle_type'] ?? 'course').toString();
+    carColor = (r['car_color'] ?? '').toString();
+    carYear = r['car_year'] as int?;
+    rating = ((r['rating_avg'] ?? 5) as num).toDouble();
+    ratingCount = (r['rating_count'] ?? 0) as int;
+    ridesCount = (r['rides_count'] ?? 0) as int;
+    dailyGoal = (r['daily_goal'] ?? 100) as int;
+    final ph = r['photos'];
+    photoPath = ph is Map ? ph['profile_photo'] as String? : null;
+  }
 }
 
 /// Photos demandées selon le rôle.
@@ -57,6 +86,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final phoneCtrl = TextEditingController(text: '+212 ');
   final carCtrl = TextEditingController();
   final plateCtrl = TextEditingController();
+  final colorCtrl = TextEditingController();
+  final yearCtrl = TextEditingController();
+  String vehicleType = 'course';
   final Map<String, String> photos = {};
   String city = 'Casablanca';
   bool saving = false;
@@ -75,6 +107,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     phoneCtrl.dispose();
     carCtrl.dispose();
     plateCtrl.dispose();
+    colorCtrl.dispose();
+    yearCtrl.dispose();
     super.dispose();
   }
 
@@ -127,7 +161,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ..phone = phoneCtrl.text.trim()
       ..city = city
       ..carModel = carCtrl.text.trim()
-      ..plate = plateCtrl.text.trim();
+      ..plate = plateCtrl.text.trim()
+      ..vehicleType = isDriver ? vehicleType : 'course'
+      ..carColor = colorCtrl.text.trim()
+      ..carYear = int.tryParse(yearCtrl.text.trim());
     p.photos
       ..clear()
       ..addAll(photos);
@@ -142,7 +179,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
           carModel: p.carModel,
           plate: p.plate,
           photos: photos,
+          vehicleType: p.vehicleType,
+          carColor: p.carColor,
+          carYear: p.carYear,
         );
+        final row = await Backend.myProfile();
+        if (row != null) p.fromRow(row);
       } catch (e) {
         if (mounted) {
           setState(() => saving = false);
@@ -182,7 +224,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
           const SizedBox(height: 10),
           if (isDriver) ...[
+            Text(tr('vehicle_type'), style: const TextStyle(color: KA.gold, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            VehicleTypePicker(value: vehicleType, onChanged: (v) => setState(() => vehicleType = v)),
+            const SizedBox(height: 10),
             _field(carCtrl, tr('car_model'), Icons.directions_car_outlined),
+            Row(children: [
+              Expanded(child: _field(colorCtrl, tr('car_color'), Icons.palette_outlined)),
+              const SizedBox(width: 10),
+              SizedBox(width: 120, child: _field(yearCtrl, tr('car_year'), Icons.event_outlined, keyboard: TextInputType.number)),
+            ]),
             _field(plateCtrl, tr('plate'), Icons.pin_outlined),
           ],
           const SizedBox(height: 8),
@@ -301,6 +352,44 @@ class PendingScreen extends StatelessWidget {
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// Choix Course / Confort / Moto.
+class VehicleTypePicker extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onChanged;
+  const VehicleTypePicker({super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    const types = {'course': Icons.directions_car, 'confort': Icons.airline_seat_recline_extra, 'moto': Icons.two_wheeler};
+    return Row(
+      children: types.entries
+          .map((e) => Expanded(
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => onChanged(e.key),
+                    child: Container(
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: value == e.key ? KA.goldBorder : KA.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: value == e.key ? KA.gold : KA.border, width: value == e.key ? 1.5 : 1),
+                      ),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Icon(e.value, color: KA.gold),
+                        const SizedBox(height: 4),
+                        Text(tr('cat_${e.key}'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ))
+          .toList(),
     );
   }
 }
