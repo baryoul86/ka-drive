@@ -197,11 +197,9 @@ class _DriverHomeState extends State<DriverHome> {
         actions: const [SettingsButton()],
       ),
       body: SafeArea(
-        child: gpsError != null
-            ? GpsGate(error: gpsError!, onRetry: _startGps)
-            : tab == 0
-                ? _requestsTab()
-                : PerformanceTab(completed: completed, payments: payments, onChanged: _poll),
+        child: tab == 0
+            ? _requestsTab()
+            : PerformanceTab(completed: completed, payments: payments, onChanged: _poll),
       ),
       bottomNavigationBar: NavigationBar(
         backgroundColor: KA.black,
@@ -221,6 +219,32 @@ class _DriverHomeState extends State<DriverHome> {
       color: KA.gold,
       onRefresh: _poll,
       child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+        if (gpsError != null)
+          Material(
+            color: const Color(0xFFE5675E),
+            child: InkWell(
+              onTap: () async {
+                if (gpsError == 'service_off') {
+                  await openGpsSettings();
+                } else if (gpsError == 'denied_forever') {
+                  await openAppSettings();
+                }
+                _startGps();
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(children: [
+                  const Icon(Icons.location_off, color: KA.black),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(gpsError == 'service_off' ? tr('gps_off') : tr('gps_denied'),
+                        style: const TextStyle(color: KA.black, fontWeight: FontWeight.w700)),
+                  ),
+                  const Icon(Icons.chevron_right, color: KA.black),
+                ]),
+              ),
+            ),
+          ),
         if (Profile.instance.isDriver && Profile.instance.carModel.isEmpty)
           Container(
             color: const Color(0xFFF7D9B0),
