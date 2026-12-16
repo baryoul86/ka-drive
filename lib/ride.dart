@@ -218,15 +218,21 @@ class _PriceScreenState extends State<PriceScreen> {
             onTap: (p) => _setDest(p),
           ),
         ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: dest == null ? _topHome() : _topRoute(),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: dest == null ? _topHome() : _topRoute(),
+            ),
           ),
         ),
         Positioned(
           right: 16,
-          bottom: dest == null ? 330 : 430,
+          bottom: dest == null ? MediaQuery.of(context).size.height * 0.46 + 12 : MediaQuery.of(context).size.height * 0.62 + 12,
           child: FloatingActionButton.small(
             heroTag: 'me',
             backgroundColor: KA.black,
@@ -255,7 +261,7 @@ class _PriceScreenState extends State<PriceScreen> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(color: KA.black, borderRadius: BorderRadius.circular(14), border: Border.all(color: KA.goldBorder)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tr('pickup_point'), style: const TextStyle(fontSize: 11, color: KA.muted)),
               Text(fromLabel.isEmpty ? tr('my_position') : fromLabel,
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -271,7 +277,7 @@ class _PriceScreenState extends State<PriceScreen> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(color: KA.black, borderRadius: BorderRadius.circular(14), border: Border.all(color: KA.goldBorder)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 const Icon(Icons.person_pin_circle, color: KA.gold, size: 18),
                 const SizedBox(width: 8),
@@ -305,11 +311,13 @@ class _PriceScreenState extends State<PriceScreen> {
     final items = searching || results.isNotEmpty
         ? results.map((p) => _placeTile(p.label, p.point)).toList()
         : recent
+            .where((r) => !RegExp(r'^-?[0-9.]+, *-?[0-9.]+$').hasMatch((r['to_label'] ?? '').toString().trim()))
+            .take(4)
             .map((r) => _placeTile((r['to_label'] ?? '').toString(),
                 LatLng((r['to_lat'] as num).toDouble(), (r['to_lng'] as num).toDouble()), icon: Icons.history))
             .toList();
     return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.55),
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.46),
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
       decoration: _panelDeco,
       child: SingleChildScrollView(
