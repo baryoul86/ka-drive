@@ -105,8 +105,12 @@ class KaMap extends StatelessWidget {
         onPositionChanged: onMoved == null ? null : (camera, gesture) => onMoved!(camera.center, gesture),
       ),
       children: [
+        // Fond de carte clair, proche de Google Maps (CARTO Voyager), net sur les écrans haute définition.
         TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          urlTemplate: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+          subdomains: const ['a', 'b', 'c', 'd'],
+          retinaMode: RetinaMode.isHighDensity(context),
+          maxZoom: 20,
           userAgentPackageName: 'ma.kadrive.ka_drive',
         ),
         if (route.length > 1)
@@ -175,7 +179,7 @@ class KaMap extends StatelessWidget {
               child: Center(child: Transform.scale(scale: 1.25, child: TopCar(heading: carHeading, body: KA.goldLight))),
             ),
         ]),
-        const RichAttributionWidget(attributions: [TextSourceAttribution('© OpenStreetMap')]),
+        const RichAttributionWidget(attributions: [TextSourceAttribution('© OpenStreetMap'), TextSourceAttribution('© CARTO')]),
       ],
     );
   }
