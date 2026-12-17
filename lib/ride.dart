@@ -52,6 +52,7 @@ class _PriceScreenState extends State<PriceScreen> {
   int? offer;
   bool creating = false;
   bool searching = false;
+  Timer? searchTimer;
 
   String? countryCode;
   String? meCity;
@@ -82,6 +83,7 @@ class _PriceScreenState extends State<PriceScreen> {
     t.removeListener(_refresh);
     carsTimer?.cancel();
     pickupTimer?.cancel();
+    searchTimer?.cancel();
     searchCtrl.dispose();
     super.dispose();
   }
@@ -183,8 +185,8 @@ class _PriceScreenState extends State<PriceScreen> {
       });
 
   Future<void> _search(String q) async {
-    final r = await searchPlaces(q, near: me);
-    if (mounted) setState(() => results = r);
+    final r = await autocompletePlaces(q, near: from ?? me, lang: appLang.value);
+    if (mounted && searchCtrl.text.trim() == q.trim()) setState(() => results = r);
   }
 
   Future<void> _startSearch() async {
@@ -408,7 +410,7 @@ class _PriceScreenState extends State<PriceScreen> {
 
   Widget _panelHome() {
     final items = searching || results.isNotEmpty
-        ? results.map((p) => _placeTile(p.label, p.point)).toList()
+        ? results.map((p) => _placeTile(p.label, p.point, subtitle: p.subtitle)).toList()
         : recent
             .where((r) => !RegExp(r'^-?[0-9.]+, *-?[0-9.]+$').hasMatch((r['to_label'] ?? '').toString().trim()))
             .take(4)
@@ -430,7 +432,12 @@ class _PriceScreenState extends State<PriceScreen> {
             onTap: () => setState(() => searching = true),
             onSubmitted: _search,
             onChanged: (q) {
-              if (q.length >= 3) _search(q);
+              searchTimer?.cancel();
+              if (q.trim().length < 2) {
+                setState(() => results = []);
+                return;
+              }
+              searchTimer = Timer(const Duration(milliseconds: 350), () => _search(q));
             },
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             decoration: InputDecoration(
@@ -458,16 +465,19 @@ class _PriceScreenState extends State<PriceScreen> {
     );
   }
 
-  Widget _placeTile(String label, LatLng p, {IconData icon = Icons.place_outlined}) {
+  Widget _placeTile(String label, LatLng p, {IconData icon = Icons.place_outlined, String subtitle = ''}) {
     final km = me == null ? null : const Distance().as(LengthUnit.Meter, me!, p) / 1000;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-      leading: Icon(icon, color: KA.muted),
-      title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
+      leading: CircleAvatar(radius: 18, backgroundColor: KA.surface2, child: Icon(icon, color: KA.muted, size: 20)),
+      title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+      subtitle: subtitle.isEmpty
+          ? null
+          : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: KA.muted)),
       trailing: km == null ? null : Text(kmText(km), style: const TextStyle(color: KA.muted)),
       onTap: () {
         searchCtrl.text = label;
-        _setDest(p, label);
+        _setDest(p, subtitle.isEmpty ? label : '$label, $subtitle');
       },
     );
   }
@@ -916,6 +926,8 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
   LatLng? car;
   LatLng? myPos;
   bool framed = false;
+  RouteInfo? carRoute; // itinéraire du taxi
+  DateTime? carRouteAt;
   final mapCtrl = MapController();
   StreamSubscription<LatLng>? posSub;
   Timer? timer;
@@ -967,6 +979,16 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
         ride = r;
         car = pos ?? car;
       });
+      // Itinéraire du taxi : vers moi, puis vers la destination (toutes les 20 s).
+      if (car != null && (carRouteAt == null || DateTime.now().difference(carRouteAt!).inSeconds >= 20)) {
+        carRouteAt = DateTime.now();
+        final target = r['status'] == 'in_progress'
+            ? LatLng((r['to_lat'] as num).toDouble(), (r['to_lng'] as num).toDouble())
+            : LatLng((r['from_lat'] as num).toDouble(), (r['from_lng'] as num).toDouble());
+        route(car!, target).then((info) {
+          if (mounted) setState(() => carRoute = info);
+        }).catchError((_) {});
+      }
       if (!framed && car != null) {
         framed = true;
         final pickup = LatLng((r['from_lat'] as num).toDouble(), (r['from_lng'] as num).toDouble());
@@ -997,7 +1019,7 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
     final pickup = LatLng((r['from_lat'] as num).toDouble(), (r['from_lng'] as num).toDouble());
     final dest = LatLng((r['to_lat'] as num).toDouble(), (r['to_lng'] as num).toDouble());
     final onTrip = r['status'] == 'in_progress';
-    final eta = car == null ? null : etaMinutes(car!, onTrip ? dest : pickup);
+    final eta = carRoute != null ? carRoute!.minutes : (car == null ? null : etaMinutes(car!, onTrip ? dest : pickup));
     final name = (contact?['name'] ?? '').toString();
     final phone = (contact?['phone'] ?? '').toString();
     return Scaffold(
@@ -1012,6 +1034,7 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
             destination: dest,
             car: car,
             carHeading: Backend.lastDriverHeading,
+            route: carRoute?.points ?? const [],
           ),
         ),
         Positioned(

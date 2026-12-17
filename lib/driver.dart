@@ -704,6 +704,22 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
   bool busy = false;
   bool finished = false;
   int stars = 0;
+  RouteInfo? nav; // itinéraire jusqu'au client puis jusqu'à la destination
+  DateTime? navAt;
+  String navFor = '';
+
+  /// Recalcule l'itinéraire (toutes les 20 s ou quand l'étape change).
+  Future<void> _updateNav() async {
+    final r = ride, p = me;
+    if (r == null || p == null || r['status'] == 'completed') return;
+    final step = r['status'] as String;
+    final target = step == 'accepted' ? _pt(r, 'from') : _pt(r, 'to');
+    if (navFor == step && navAt != null && DateTime.now().difference(navAt!).inSeconds < 20) return;
+    navFor = step;
+    navAt = DateTime.now();
+    final info = await route(p, target);
+    if (mounted) setState(() => nav = info);
+  }
 
   @override
   void initState() {
@@ -741,6 +757,7 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
       contact ??= await Backend.rideContact(widget.rideId);
       if (!mounted) return;
       setState(() => ride = r);
+      _updateNav();
       if (r['status'] == 'cancelled') {
         finished = true;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('ride_cancelled'))));
@@ -822,8 +839,29 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                     destination: status == 'accepted' ? null : dest,
                     car: me,
                     carHeading: heading,
+                    route: status == 'completed' ? const [] : (nav?.points ?? const []),
                   ),
                 ),
+                if (nav != null && status != 'completed')
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    right: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(color: const Color(0xFF1A73E8), borderRadius: BorderRadius.circular(14)),
+                      child: Row(children: [
+                        const Icon(Icons.navigation, color: Colors.white),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '${status == 'accepted' ? tr('to_client') : tr('to')} · ${nav!.minutes} min · ${kmText(nav!.km)}',
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
                 if (status != 'completed')
                   Positioned(
                     left: 16,

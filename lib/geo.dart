@@ -86,7 +86,47 @@ Future<void> openAppSettings() => Geolocator.openAppSettings();
 class Place {
   final String label;
   final LatLng point;
-  const Place(this.label, this.point);
+  final String subtitle;
+  const Place(this.label, this.point, [this.subtitle = '']);
+}
+
+/// Recherche « comme Google » pendant la frappe (Photon / OpenStreetMap), limitée au Maroc.
+Future<List<Place>> autocompletePlaces(String q, {LatLng? near, String lang = 'fr'}) async {
+  if (q.trim().length < 2) return [];
+  try {
+    final params = {
+      'q': q.trim(),
+      'limit': '8',
+      'lang': ['fr', 'en', 'de', 'it'].contains(lang) ? lang : 'fr',
+      'bbox': '-17.2,20.7,-0.9,36.0',
+      if (near != null) 'lat': '${near.latitude}',
+      if (near != null) 'lon': '${near.longitude}',
+    };
+    final r = await http
+        .get(Uri.https('photon.komoot.io', '/api/', params), headers: {'User-Agent': userAgent})
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode == 200) {
+      final feats = (jsonDecode(r.body)['features'] ?? []) as List;
+      final out = <Place>[];
+      final seen = <String>{};
+      for (final f in feats) {
+        final p = (f['properties'] ?? {}) as Map;
+        final c = (f['geometry']['coordinates'] as List);
+        final street = [p['street'], p['housenumber']].where((x) => x != null).join(' ');
+        final name = (p['name'] ?? (street.isNotEmpty ? street : null) ?? p['city'] ?? '').toString();
+        if (name.isEmpty) continue;
+        final sub = [
+          if (p['name'] != null && street.isNotEmpty) street,
+          p['district'] ?? p['locality'],
+          p['city'] ?? p['county'],
+        ].where((x) => x != null && x.toString().isNotEmpty && x.toString() != name).join(', ');
+        if (!seen.add('$name|$sub')) continue;
+        out.add(Place(name, LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()), sub));
+      }
+      if (out.isNotEmpty) return out;
+    }
+  } catch (_) {}
+  return searchPlaces(q, near: near);
 }
 
 /// Recherche d'adresse au Maroc (OpenStreetMap / Nominatim).
