@@ -120,10 +120,15 @@ class RoleScreen extends StatelessWidget {
 Future<Widget?> homeForSavedUser() async {
   if (!Backend.ready || Backend.user == null) return null;
   Map<String, dynamic>? profile;
-  try {
-    profile = await Backend.myProfile();
-  } catch (_) {
-    return null;
+  // On reste connecté : en cas de réseau faible, on réessaie au lieu de déconnecter.
+  for (var i = 0; i < 3; i++) {
+    try {
+      profile = await Backend.myProfile();
+      break;
+    } catch (_) {
+      if (i == 2) return const ReconnectScreen();
+      await Future.delayed(const Duration(seconds: 2));
+    }
   }
   if (profile == null) return null;
   if (profile['status'] == 'blocked') return const BlockedScreen();
@@ -381,3 +386,33 @@ class _LoginScreenState extends State<LoginScreen> {
 /// Écran principal selon le rôle et le mode choisi.
 Widget homeWidget() =>
     Profile.instance.isDriver && !Prefs.passengerMode ? const DriverHome() : const PriceScreen();
+
+/// Pas de réseau au démarrage : la session reste ouverte, on propose de réessayer.
+class ReconnectScreen extends StatelessWidget {
+  const ReconnectScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Icon(Icons.wifi_off, color: KA.gold, size: 64),
+            const SizedBox(height: 16),
+            Text(tr('no_network'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.4)),
+            const SizedBox(height: 24),
+            GoldButton(
+              label: tr('retry'),
+              icon: Icons.refresh,
+              onPressed: () => Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => const StartScreen()),
+                (r) => false,
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
