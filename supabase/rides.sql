@@ -253,3 +253,5 @@ revoke execute on function public.rides_before_insert(), public.offers_before_wr
 revoke execute on function public.is_admin(), public.is_driver() from public, anon;
 grant execute on function public.is_admin(), public.is_driver() to authenticated;
 revoke execute on function public.ka_min_price(text, numeric, timestamptz) from authenticated;
+
+-- Abonnement : 100 MAD / 30 jours, premier mois gratuit (trigger ka_free_first_month).
