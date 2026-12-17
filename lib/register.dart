@@ -109,6 +109,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.initState();
     if (p.phone.isNotEmpty) phoneCtrl.text = p.phone;
     if (p.name.isNotEmpty) nameCtrl.text = p.name;
+    if (nameCtrl.text.isEmpty) nameCtrl.text = Backend.googleName;
     if (moroccoCities.containsKey(p.city)) city = p.city;
     if (p.carModel.isNotEmpty) carCtrl.text = p.carModel;
     if (p.plate.isNotEmpty) plateCtrl.text = p.plate;

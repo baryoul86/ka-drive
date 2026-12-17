@@ -23,6 +23,17 @@ class Backend {
   static SupabaseClient get db => Supabase.instance.client;
   static User? get user => ready ? db.auth.currentUser : null;
 
+  /// Connexion Google : ouvre la page Google, l'app reçoit la session au retour.
+  static Future<void> signInWithGoogle() async {
+    await db.auth.signInWithOAuth(OAuthProvider.google, redirectTo: 'kadrive://login-callback');
+  }
+
+  /// Nom fourni par Google, s'il existe.
+  static String get googleName {
+    final m = user?.userMetadata ?? const {};
+    return (m['full_name'] ?? m['name'] ?? '').toString();
+  }
+
   /// Identifiant interne à partir du téléphone (aucun e-mail n'est envoyé).
   static String phoneDigits(String phone) {
     var d = phone.replaceAll(RegExp(r'[^0-9]'), '');

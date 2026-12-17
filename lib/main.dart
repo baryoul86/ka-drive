@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthState;
 
 import 'admin_users.dart';
 import 'backend.dart';
@@ -178,9 +181,55 @@ class _LoginScreenState extends State<LoginScreen> {
   final phoneCtrl = TextEditingController(text: '+212 ');
   final passCtrl = TextEditingController();
   final pass2Ctrl = TextEditingController();
+  StreamSubscription<AuthState>? authSub;
+  bool googleWaiting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Backend.ready) {
+      authSub = Backend.authChanges.listen((s) {
+        if (googleWaiting && s.session != null) {
+          googleWaiting = false;
+          _afterLogin();
+        }
+      });
+    }
+  }
+
+  Future<void> _google() async {
+    setState(() {
+      googleWaiting = true;
+      busy = true;
+    });
+    try {
+      await Backend.signInWithGoogle();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          googleWaiting = false;
+          busy = false;
+        });
+        _msg('${tr('error')} : $e');
+      }
+    }
+  }
+
+  /// Après connexion : accueil si le profil existe, sinon inscription.
+  Future<void> _afterLogin() async {
+    final home = await homeForSavedUser();
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (home != null) {
+      Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => home), (r) => false);
+    } else {
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => RegisterScreen(role: widget.role)));
+    }
+  }
 
   @override
   void dispose() {
+    authSub?.cancel();
     phoneCtrl.dispose();
     passCtrl.dispose();
     pass2Ctrl.dispose();
@@ -289,6 +338,36 @@ class _LoginScreenState extends State<LoginScreen> {
           busy
               ? const Center(child: CircularProgressIndicator(color: KA.gold))
               : GoldButton(label: createMode ? tr('signup_btn') : tr('login_btn'), onPressed: _submit),
+          if (Backend.ready && !busy) ...[
+            const SizedBox(height: 18),
+            Row(children: [
+              const Expanded(child: Divider(color: Color(0xFF2A2A2A))),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text(tr('or'), style: const TextStyle(color: KA.muted))),
+              const Expanded(child: Divider(color: Color(0xFF2A2A2A))),
+            ]),
+            const SizedBox(height: 18),
+            SizedBox(
+              height: 56,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xFF1F1F1F),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+                onPressed: _google,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('G', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
+                  const SizedBox(width: 12),
+                  Text(tr('google'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                ]),
+              ),
+            ),
+          ],
+          if (googleWaiting) ...[
+            const SizedBox(height: 12),
+            Text(tr('google_wait'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted)),
+            TextButton(onPressed: () => setState(() { googleWaiting = false; busy = false; }), child: Text(tr('cancel'))),
+          ],
           if (!Backend.ready) ...[
             const SizedBox(height: 20),
             Text(tr('demo_note'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: KA.muted)),
