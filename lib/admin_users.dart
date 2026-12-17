@@ -247,6 +247,7 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
 
   double? commissions;
   double? paid;
+  List<Map<String, dynamic>> reviews = [];
 
   @override
   void initState() {
@@ -255,6 +256,9 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       if (mounted) setState(() => rides = n);
     }).catchError((_) {});
     if (widget.user['role'] == 'driver') _loadWallet();
+    Backend.adminRatings(widget.user['id'] as String).then((r) {
+      if (mounted) setState(() => reviews = r);
+    }).catchError((_) {});
   }
 
   Future<void> _loadWallet() async {
@@ -385,6 +389,25 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                 OutlineGoldButton(label: tr('add_payment'), icon: Icons.payments_outlined, onPressed: _addPayment),
               ]),
             ),
+          ],
+          if (reviews.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(tr('comments'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            ...reviews.map((rv) {
+              final tags = ((rv['tags'] ?? []) as List).map((t) => tr(t.toString())).join(' · ');
+              final c = (rv['comment'] ?? '').toString();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: KCard(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('★' * ((rv['stars'] ?? 0) as int), style: const TextStyle(color: KA.gold, fontSize: 16)),
+                    if (tags.isNotEmpty) Text(tags, style: const TextStyle(color: KA.muted, fontSize: 12)),
+                    if (c.isNotEmpty) Text(c),
+                  ]),
+                ),
+              );
+            }),
           ],
           const SizedBox(height: 16),
           Text(tr('photos_title'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),

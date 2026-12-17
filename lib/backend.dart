@@ -327,8 +327,8 @@ class Backend {
 
   // ---------- Notes, voitures proches, historique, portefeuille ----------
 
-  static Future<void> rateRide(String rideId, int stars) async {
-    await db.rpc('rate_ride', params: {'p_ride': rideId, 'p_stars': stars});
+  static Future<void> rateRide(String rideId, int stars, {List<String> tags = const [], String? comment}) async {
+    await db.rpc('rate_ride', params: {'p_ride': rideId, 'p_stars': stars, 'p_tags': tags, 'p_comment': comment});
   }
 
   static Future<List<LatLng>> nearbyDrivers(LatLng p, String category) async {
@@ -392,4 +392,11 @@ class Backend {
     await db.storage.from('documents').upload('${user!.id}/$key.jpg', File(filePath),
         fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
   }
+
+  static Future<List<Map<String, dynamic>>> adminRatings(String userId) async => List<Map<String, dynamic>>.from(await db
+      .from('ratings')
+      .select('stars,tags,comment,created_at')
+      .eq('rated_id', userId)
+      .order('created_at', ascending: false)
+      .limit(10));
 }

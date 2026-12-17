@@ -19,6 +19,7 @@ class KaMap extends StatelessWidget {
   final List<LatLng> route;
   final List<LatLng> cars; // voitures en ligne à proximité
   final void Function(LatLng)? onTap;
+  final void Function(LatLng center, bool gesture)? onMoved;
 
   const KaMap({
     super.key,
@@ -33,6 +34,7 @@ class KaMap extends StatelessWidget {
     this.route = const [],
     this.cars = const [],
     this.onTap,
+    this.onMoved,
   });
 
   @override
@@ -43,6 +45,7 @@ class KaMap extends StatelessWidget {
         initialCenter: center,
         initialZoom: zoom,
         onTap: onTap == null ? null : (_, p) => onTap!(p),
+        onPositionChanged: onMoved == null ? null : (camera, gesture) => onMoved!(camera.center, gesture),
       ),
       children: [
         TileLayer(

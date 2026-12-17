@@ -35,6 +35,9 @@ class _PriceScreenState extends State<PriceScreen> {
   bool locating = true;
   LatLng? me;
   String fromLabel = '';
+  LatLng? pickup; // point de prise en charge (centre de la carte)
+  Timer? pickupTimer;
+  bool movingMap = false;
   LatLng? dest;
   String destLabel = '';
   RouteInfo? info;
@@ -50,7 +53,8 @@ class _PriceScreenState extends State<PriceScreen> {
 
   String? countryCode;
   String? meCity;
-  String get city => me == null ? 'maroc' : tariffZone(me!);
+  LatLng? get from => pickup ?? me;
+  String get city => from == null ? 'maroc' : tariffZone(from!);
   String get cityLabel => meCity ?? (me == null ? 'Maroc' : nearestCityName(me!));
   bool get inZone => me == null || (countryCode != null ? countryCode == 'ma' : roughlyInMorocco(me!));
   int minFor(String cat) => info == null ? 0 : t.minPrice(city, info!.km, category: cat);
@@ -75,6 +79,7 @@ class _PriceScreenState extends State<PriceScreen> {
   void dispose() {
     t.removeListener(_refresh);
     carsTimer?.cancel();
+    pickupTimer?.cancel();
     searchCtrl.dispose();
     super.dispose();
   }
@@ -102,6 +107,7 @@ class _PriceScreenState extends State<PriceScreen> {
       }
       setState(() {
         me = r.position;
+        pickup = r.position;
         locating = false;
       });
       _loadCars();
@@ -123,6 +129,25 @@ class _PriceScreenState extends State<PriceScreen> {
     }
   }
 
+  /// La carte a bougé : le centre devient le point de prise en charge.
+  void _mapMoved(LatLng c, bool gesture) {
+    if (!gesture || dest != null) return;
+    if (!movingMap) setState(() => movingMap = true);
+    pickup = c;
+    pickupTimer?.cancel();
+    pickupTimer = Timer(const Duration(milliseconds: 700), () async {
+      if (!mounted) return;
+      setState(() => movingMap = false);
+      final info = await placeInfo(c);
+      if (!mounted || pickup != c) return;
+      setState(() {
+        fromLabel = info.label;
+        countryCode = info.countryCode;
+        meCity = info.city;
+      });
+    });
+  }
+
   Future<void> _setDest(LatLng p, [String? label]) async {
     FocusScope.of(context).unfocus();
     setState(() {
@@ -133,7 +158,7 @@ class _PriceScreenState extends State<PriceScreen> {
       routing = true;
       offer = null;
     });
-    final r = await route(me!, p);
+    final r = await route(from!, p);
     final name = label ?? await placeName(p);
     if (!mounted) return;
     setState(() {
@@ -142,7 +167,7 @@ class _PriceScreenState extends State<PriceScreen> {
       routing = false;
     });
     try {
-      mapCtrl.fitCamera(CameraFit.coordinates(coordinates: [me!, p], padding: const EdgeInsets.fromLTRB(50, 170, 50, 420)));
+      mapCtrl.fitCamera(CameraFit.coordinates(coordinates: [from!, p], padding: const EdgeInsets.fromLTRB(50, 170, 50, 420)));
     } catch (_) {}
   }
 
@@ -160,15 +185,15 @@ class _PriceScreenState extends State<PriceScreen> {
   }
 
   Future<void> _startSearch() async {
-    final from = fromLabel.isEmpty ? tr('my_position') : fromLabel;
+    final fromText = fromLabel.isEmpty ? tr('my_position') : fromLabel;
     setState(() => creating = true);
     try {
       final id = await Backend.createRide(
         category: category,
         zone: city,
         city: cityLabel,
-        from: me!,
-        fromLabel: from,
+        from: from!,
+        fromLabel: fromText,
         to: dest!,
         toLabel: destLabel,
         km: info!.km,
@@ -180,7 +205,7 @@ class _PriceScreenState extends State<PriceScreen> {
       await Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => SearchingScreen(rideId: id, offer: current, from: from, to: destLabel, pickup: me!),
+          builder: (_) => SearchingScreen(rideId: id, offer: current, from: fromText, to: destLabel, pickup: this.from!),
         ),
       );
     } catch (e) {
@@ -214,10 +239,13 @@ class _PriceScreenState extends State<PriceScreen> {
             me: me,
             destination: dest,
             route: info?.points ?? const [],
+            pickup: dest == null ? null : from,
             cars: dest == null ? cars : const [],
-            onTap: (p) => _setDest(p),
+            onTap: dest == null ? null : (p) => _setDest(p),
+            onMoved: _mapMoved,
           ),
         ),
+        if (dest == null) _centerPin(),
         Positioned(
           top: 0,
           left: 0,
@@ -238,7 +266,10 @@ class _PriceScreenState extends State<PriceScreen> {
             backgroundColor: KA.black,
             foregroundColor: KA.gold,
             tooltip: tr('my_position'),
-            onPressed: () => mapCtrl.move(me!, 16),
+            onPressed: () {
+              mapCtrl.move(me!, 16);
+              _mapMoved(me!, true);
+            },
             child: const Icon(Icons.near_me),
           ),
         ),
@@ -254,21 +285,86 @@ class _PriceScreenState extends State<PriceScreen> {
         child: IconButton(tooltip: tooltip, icon: Icon(icon, color: KA.gold), onPressed: onTap),
       );
 
-  Widget _topHome() => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget _topHome() => Row(children: [
         Builder(builder: (ctx) => _roundBtn(Icons.menu, () => Scaffold.of(ctx).openDrawer(), tooltip: tr('menu'))),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(color: KA.black, borderRadius: BorderRadius.circular(14), border: Border.all(color: KA.goldBorder)),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tr('pickup_point'), style: const TextStyle(fontSize: 11, color: KA.muted)),
-              Text(fromLabel.isEmpty ? tr('my_position') : fromLabel,
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-            ]),
-          ),
-        ),
+        const Spacer(),
       ]);
+
+  /// Épingle fixe au centre de la carte avec l'étiquette « Point de prise en charge ».
+  Widget _centerPin() {
+    final walk = (me == null || pickup == null) ? 0.0 : const Distance().as(LengthUnit.Meter, me!, pickup!);
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: LayoutBuilder(builder: (context, c) {
+          final cx = c.maxWidth / 2, cy = c.maxHeight / 2;
+          return Stack(children: [
+            // bulle + épingle : la pointe touche le centre
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: c.maxHeight - cy,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                AnimatedOpacity(
+                  opacity: movingMap ? 0 : 1,
+                  duration: const Duration(milliseconds: 150),
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 280),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 10)],
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Flexible(
+                        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(tr('pickup_point'), style: const TextStyle(fontSize: 12, color: Color(0xFF666666))),
+                          Text(fromLabel.isEmpty ? tr('my_position') : fromLabel,
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF111111))),
+                        ]),
+                      ),
+                      const Icon(Icons.chevron_right, color: Color(0xFF111111)),
+                    ]),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                AnimatedSlide(
+                  offset: movingMap ? const Offset(0, -0.25) : Offset.zero,
+                  duration: const Duration(milliseconds: 150),
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(color: KA.black, borderRadius: BorderRadius.circular(12), border: Border.all(color: KA.gold, width: 2)),
+                    child: const Icon(Icons.emoji_people, color: KA.goldLight, size: 30),
+                  ),
+                ),
+                Container(width: 3, height: 16, color: KA.black),
+              ]),
+            ),
+            if (walk > 15 && !movingMap)
+              Positioned(
+                left: cx - 60,
+                width: 120,
+                top: cy + 12,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(color: KA.black, borderRadius: BorderRadius.circular(10)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.directions_walk, color: Colors.white, size: 16),
+                      const SizedBox(width: 4),
+                      Text(walk < 1000 ? '${walk.round()} m' : kmText(walk / 1000),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
+                ),
+              ),
+          ]);
+        }),
+      ),
+    );
+  }
 
   Widget _topRoute() => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _roundBtn(Icons.arrow_back, _clearDest),
@@ -352,7 +448,7 @@ class _PriceScreenState extends State<PriceScreen> {
           if (items.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(tr('tap_map'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted)),
+              child: Text(tr('drag_map'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted)),
             ),
         ]),
       ),
@@ -1003,7 +1099,7 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
   }
 }
 
-/// Fin de course (passager) : prix à payer et note du chauffeur.
+/// Fin de course (passager) : note du chauffeur, qualités, commentaire, prix.
 class DoneScreen extends StatefulWidget {
   final String rideId;
   final int price;
@@ -1012,39 +1108,109 @@ class DoneScreen extends StatefulWidget {
   State<DoneScreen> createState() => _DoneScreenState();
 }
 
+const goodTags = ['tag_music', 'tag_clean', 'tag_safe', 'tag_car', 'tag_polite', 'tag_fast'];
+const badTags = ['tag_late', 'tag_dirty', 'tag_unsafe', 'tag_rude', 'tag_route', 'tag_price'];
+
 class _DoneScreenState extends State<DoneScreen> {
-  int stars = 0;
+  int stars = 5;
+  final Set<String> tags = {};
+  final comment = TextEditingController();
+  bool saving = false;
+
+  @override
+  void dispose() {
+    comment.dispose();
+    super.dispose();
+  }
 
   Future<void> _finish() async {
-    if (stars > 0) {
-      try {
-        await Backend.rateRide(widget.rideId, stars);
-      } catch (_) {}
-    }
+    setState(() => saving = true);
+    try {
+      await Backend.rateRide(widget.rideId, stars, tags: tags.toList(), comment: comment.text.trim());
+    } catch (_) {}
     if (mounted) Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
+    final list = stars >= 4 ? goodTags : badTags;
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(children: [
-            const Spacer(),
-            const Icon(Icons.check_circle, color: KA.gold, size: 80),
-            const SizedBox(height: 16),
-            Text(tr('trip_done'), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 24),
-            Text(tr('pay_cash'), style: const TextStyle(color: KA.muted)),
-            Text(mad(widget.price), style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: KA.goldLight)),
-            const SizedBox(height: 28),
-            Text(tr('rate'), style: const TextStyle(color: KA.muted)),
-            StarPicker(value: stars, onChanged: (v) => setState(() => stars = v)),
-            const Spacer(),
-            SizedBox(width: double.infinity, child: GoldButton(label: tr('new_trip'), onPressed: _finish)),
-          ]),
-        ),
+        child: Column(children: [
+          Expanded(
+            child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 16), children: [
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: IconButton.filledTonal(onPressed: saving ? null : () => Navigator.pop(context), icon: const Icon(Icons.close)),
+              ),
+              const SizedBox(height: 8),
+              Text(tr('stars_$stars'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              Text(stars >= 4 ? tr('rate_good_text') : tr('rate_bad_text'),
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: Color(0xFFD8D2C4))),
+              const SizedBox(height: 18),
+              StarPicker(
+                value: stars,
+                size: 46,
+                onChanged: (v) => setState(() {
+                  if ((v >= 4) != (stars >= 4)) tags.clear();
+                  stars = v;
+                }),
+              ),
+              const SizedBox(height: 18),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
+                children: list
+                    .map((t) => FilterChip(
+                          label: Text(tr(t), style: const TextStyle(fontSize: 15)),
+                          selected: tags.contains(t),
+                          showCheckmark: false,
+                          selectedColor: KA.goldBorder,
+                          backgroundColor: KA.surface2,
+                          side: BorderSide(color: tags.contains(t) ? KA.gold : KA.border),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                          onSelected: (on) => setState(() => on ? tags.add(t) : tags.remove(t)),
+                        ))
+                    .toList(),
+              ),
+              const SizedBox(height: 18),
+              TextField(
+                controller: comment,
+                maxLines: 3,
+                minLines: 1,
+                maxLength: 500,
+                decoration: InputDecoration(
+                  hintText: tr('comments'),
+                  filled: true,
+                  fillColor: KA.surface2,
+                  counterText: '',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                ),
+              ),
+            ]),
+          ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            decoration: const BoxDecoration(color: Color(0xFF111111), borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                const Icon(Icons.payments, color: Color(0xFF6FCF97), size: 32),
+                const SizedBox(width: 14),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(mad(widget.price), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                  Text(tr('ride_payment'), style: const TextStyle(color: KA.muted)),
+                ]),
+              ]),
+              const SizedBox(height: 16),
+              saving
+                  ? const Center(child: CircularProgressIndicator(color: KA.gold))
+                  : GoldButton(label: tr('done'), onPressed: _finish),
+            ]),
+          ),
+        ]),
       ),
     );
   }
