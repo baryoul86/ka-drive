@@ -7,6 +7,7 @@ import 'i18n.dart';
 import 'prefs.dart';
 import 'register.dart';
 import 'ride.dart';
+import 'splash.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -144,15 +145,22 @@ class _StartScreenState extends State<StartScreen> {
   }
 
   Future<void> _go() async {
-    final home = await homeForSavedUser();
+    // L'animation de la mascotte dure au moins 2,6 secondes, pendant que le compte se charge.
+    final results = await Future.wait([homeForSavedUser(), Future.delayed(const Duration(milliseconds: 2600))]);
+    final home = results.first as Widget?;
     if (!mounted) return;
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => home ?? const LanguageScreen()));
+    Navigator.pushReplacement(
+      context,
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 450),
+        pageBuilder: (_, __, ___) => home ?? const LanguageScreen(),
+        transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context) => const Scaffold(
-        body: Center(child: KaLogo(size: 0.7)),
-      );
+  Widget build(BuildContext context) => const MascotSplash();
 }
 
 /// 3 · Compte : téléphone + mot de passe (créer ou se connecter)

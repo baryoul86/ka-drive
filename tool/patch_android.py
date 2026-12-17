@@ -32,3 +32,13 @@ for g in ['android/app/build.gradle.kts', 'android/app/build.gradle']:
         t += '\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n'
     open(g, 'w', encoding='utf-8').write(t)
 print(open(p, encoding='utf-8').read())
+
+# Écran de démarrage Android : fond noir (avant l'animation Flutter).
+import os
+for d in ['android/app/src/main/res/drawable', 'android/app/src/main/res/drawable-v21']:
+    if os.path.isdir(d):
+        open(os.path.join(d, 'launch_background.xml'), 'w', encoding='utf-8').write(
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
+            '    <item android:drawable="@android:color/black" />\n'
+            '</layer-list>\n')
