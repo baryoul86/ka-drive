@@ -11,6 +11,7 @@ import 'register.dart';
 import 'ride.dart';
 import 'safety_actions.dart';
 import 'settings.dart';
+import 'subscription.dart';
 import 'theme.dart';
 
 /// Numéro WhatsApp de l'assistance KA DRIVE.
@@ -66,6 +67,7 @@ class KaDrawer extends StatelessWidget {
               _item(Icons.location_city, tr('city_rides'), () => Navigator.pop(context)),
               _item(Icons.receipt_long, tr('my_rides'), () => go(const HistoryScreen())),
               if (p.isDriver) _item(Icons.directions_car, tr('my_vehicle'), () => go(const VehicleScreen())),
+              if (p.isDriver) _item(Icons.card_membership, tr('my_subscription'), () => go(const SubscriptionScreen())),
               _item(Icons.shield_outlined, tr('safety'), () => go(const SafetyScreen())),
               _item(Icons.settings_outlined, tr('settings'), () => go(const SettingsScreen())),
               _item(Icons.support_agent, tr('support'), () {

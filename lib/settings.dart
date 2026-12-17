@@ -12,7 +12,7 @@ import 'register.dart';
 import 'tarifs.dart';
 import 'theme.dart';
 
-const appVersion = '0.6.0';
+const appVersion = '0.9.0';
 
 /// Bouton « Paramètres » pour les barres du haut.
 class SettingsButton extends StatelessWidget {

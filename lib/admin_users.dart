@@ -4,6 +4,7 @@ import 'admin.dart';
 import 'backend.dart';
 import 'i18n.dart';
 import 'register.dart';
+import 'subscription.dart';
 import 'tarifs.dart';
 import 'theme.dart';
 
@@ -14,7 +15,7 @@ class AdminHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr('admin_space')),
@@ -22,10 +23,10 @@ class AdminHome extends StatelessWidget {
             indicatorColor: KA.gold,
             labelColor: KA.goldLight,
             unselectedLabelColor: KA.muted,
-            tabs: [Tab(text: tr('users')), Tab(text: tr('fares'))],
+            tabs: [Tab(text: tr('users')), Tab(text: tr('payments')), Tab(text: tr('fares'))],
           ),
         ),
-        body: const TabBarView(children: [UsersTab(), AdminScreen(embedded: true)]),
+        body: const TabBarView(children: [UsersTab(), PaymentsTab(), AdminScreen(embedded: true)]),
       ),
     );
   }
@@ -248,6 +249,26 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
   double? commissions;
   double? paid;
   List<Map<String, dynamic>> reviews = [];
+  late DateTime? subUntil = DateTime.tryParse((widget.user['subscription_until'] ?? '').toString())?.toLocal();
+  late bool subOff = widget.user['subscription_off'] == true;
+  bool get subActive => !subOff && subUntil != null && subUntil!.isAfter(DateTime.now());
+
+  Future<void> _sub(bool active, int days) async {
+    try {
+      final id = widget.user['id'] as String;
+      await Backend.adminSetSubscription(id, active, days: days);
+      final rows = await Backend.adminUsers();
+      final u = rows.firstWhere((x) => x['id'] == id, orElse: () => widget.user);
+      if (!mounted) return;
+      setState(() {
+        subUntil = DateTime.tryParse((u['subscription_until'] ?? '').toString())?.toLocal();
+        subOff = u['subscription_off'] == true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('saved'))));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+    }
+  }
 
   @override
   void initState() {
@@ -380,6 +401,37 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
             KCard(
               goldEdge: true,
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(tr('my_subscription'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text(subActive
+                    ? '${tr('sub_active')} · ${tr('sub_until')} ${dmy(subUntil!)}'
+                    : (subOff ? tr('sub_disabled') : tr('sub_inactive')),
+                    style: TextStyle(fontWeight: FontWeight.w700, color: subActive ? const Color(0xFF6FCF97) : KA.danger)),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: KA.gold, foregroundColor: KA.black),
+                      onPressed: () => _sub(true, Tarifs.instance.subscriptionDays),
+                      child: Text('+${Tarifs.instance.subscriptionDays} ${tr('days')}'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: subOff ? const Color(0xFF2E7D4F) : const Color(0xFF8A2A22), foregroundColor: Colors.white),
+                      onPressed: () => _sub(subOff, 0),
+                      child: Text(subOff ? tr('activate') : tr('deactivate')),
+                    ),
+                  ),
+                ]),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            KCard(
+              goldEdge: true,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text(tr('payments_admin'), style: const TextStyle(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 _line(tr('commissions_total'), commissions == null ? '…' : mad(commissions!)),
@@ -508,6 +560,140 @@ class BlockedScreen extends StatelessWidget {
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// Paiements d'abonnement : saisir le code présenté par le chauffeur et confirmer.
+class PaymentsTab extends StatefulWidget {
+  const PaymentsTab({super.key});
+  @override
+  State<PaymentsTab> createState() => _PaymentsTabState();
+}
+
+class _PaymentsTabState extends State<PaymentsTab> {
+  final code = TextEditingController();
+  List<Map<String, dynamic>> pending = [];
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final p = await Backend.adminPendingCodes();
+      if (mounted) setState(() => pending = p);
+    } catch (_) {}
+  }
+
+  Future<void> _confirm(String c) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: KA.surface,
+        title: Text(tr('confirm_payment')),
+        content: Text('${tr('payment_code')} : ${codeText(c.replaceAll(RegExp(r'[^0-9]'), ''))}\n${tr('confirm_payment_text')}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('cancel'))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: KA.gold, foregroundColor: KA.black),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(tr('confirm')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => busy = true);
+    try {
+      final r = await Backend.adminConfirmCode(c);
+      final until = DateTime.tryParse(r['until'].toString())?.toLocal();
+      code.clear();
+      await _load();
+      if (mounted) {
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: KA.surface,
+            icon: const Icon(Icons.check_circle, color: Color(0xFF6FCF97), size: 48),
+            title: Text(tr('payment_ok')),
+            content: Text('${r['driver']} · ${r['phone']}\n${mad((r['amount'] as num).toDouble())}\n'
+                '${tr('sub_until')} ${until == null ? '' : dmy(until)}'),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('close')))],
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      color: KA.gold,
+      onRefresh: _load,
+      child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 24), children: [
+        Text(tr('enter_code'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 8),
+        TextField(
+          controller: code,
+          keyboardType: TextInputType.number,
+          style: const TextStyle(fontSize: 22, letterSpacing: 2, fontWeight: FontWeight.w800),
+          decoration: InputDecoration(
+            hintText: '0000 0000 0000',
+            prefixIcon: const Icon(Icons.qr_code_2, color: KA.gold),
+            filled: true,
+            fillColor: KA.surface2,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+          ),
+        ),
+        const SizedBox(height: 10),
+        busy
+            ? const Center(child: CircularProgressIndicator(color: KA.gold))
+            : GoldButton(
+                label: tr('confirm_payment'),
+                icon: Icons.payments_outlined,
+                onPressed: () {
+                  if (code.text.replaceAll(RegExp(r'[^0-9]'), '').length == 12) _confirm(code.text);
+                },
+              ),
+        const SizedBox(height: 22),
+        Text('${tr('pending_codes')} (${pending.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 8),
+        if (pending.isEmpty) Text(tr('no_pending_codes'), style: const TextStyle(color: KA.muted)),
+        ...pending.map((p) {
+          final d = (p['driver'] ?? {}) as Map;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => _confirm(p['code'].toString()),
+              child: KCard(
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${d['full_name'] ?? ''} · ${d['phone'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(codeText(p['code'].toString()), style: const TextStyle(color: KA.goldLight, letterSpacing: 1.5)),
+                    ]),
+                  ),
+                  Text(mad((p['amount'] as num).toDouble()), style: const TextStyle(fontWeight: FontWeight.w800)),
+                ]),
+              ),
+            ),
+          );
+        }),
+      ]),
     );
   }
 }

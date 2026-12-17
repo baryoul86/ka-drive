@@ -25,9 +25,11 @@ class Tarifs extends ChangeNotifier {
   double discount = 5; // MAD retirés par course
   double absoluteMin = 10; // MAD
   double nightSurcharge = 0.5; // +50 % de 20h à 6h
-  double commission = 0.10; // 10 % dû par le chauffeur
+  double commission = 0; // 10 % dû par le chauffeur
   double confortFactor = 1.3; // catégorie Confort
   double motoFactor = 0.6; // catégorie Moto
+  double subscriptionPrice = 200; // abonnement chauffeur (MAD)
+  int subscriptionDays = 30;
 
   double factor(String category) => category == 'confort' ? confortFactor : category == 'moto' ? motoFactor : 1;
 

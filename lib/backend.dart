@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'real_map.dart';
+import 'register.dart';
 import 'tarifs.dart';
 
 /// Configuration Supabase passée à la compilation :
@@ -144,6 +145,8 @@ class Backend {
           t.commission = (st['commission'] as num).toDouble();
           t.confortFactor = ((st['confort_factor'] ?? 1.3) as num).toDouble();
           t.motoFactor = ((st['moto_factor'] ?? 0.6) as num).toDouble();
+          t.subscriptionPrice = ((st['subscription_price'] ?? 200) as num).toDouble();
+          t.subscriptionDays = ((st['subscription_days'] ?? 30) as num).toInt();
         }
       });
     } catch (_) {}
@@ -163,6 +166,8 @@ class Backend {
           'commission': t.commission,
           'confort_factor': t.confortFactor,
           'moto_factor': t.motoFactor,
+          'subscription_price': t.subscriptionPrice,
+          'subscription_days': t.subscriptionDays,
         })
         .eq('id', 1)
         .select();
@@ -407,4 +412,59 @@ class Backend {
       .eq('rated_id', userId)
       .order('created_at', ascending: false)
       .limit(10));
+
+  // ---------- Abonnement ----------
+
+  static Future<Map<String, dynamic>> createPaymentCode() async =>
+      Map<String, dynamic>.from(await db.rpc('create_payment_code') as Map);
+
+  static Future<Map<String, dynamic>?> myPendingCode() async {
+    final rows = await db
+        .from('payment_codes')
+        .select()
+        .eq('driver_id', user!.id)
+        .eq('status', 'pending')
+        .gte('expires_at', DateTime.now().toUtc().toIso8601String())
+        .order('created_at', ascending: false)
+        .limit(1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  static Future<Map<String, dynamic>> adminConfirmCode(String code) async =>
+      Map<String, dynamic>.from(await db.rpc('admin_confirm_code', params: {'p_code': code}) as Map);
+
+  static Future<List<Map<String, dynamic>>> adminPendingCodes() async => List<Map<String, dynamic>>.from(await db
+      .from('payment_codes')
+      .select('*, driver:profiles!payment_codes_driver_id_fkey(full_name,phone)')
+      .eq('status', 'pending')
+      .gte('expires_at', DateTime.now().toUtc().toIso8601String())
+      .order('created_at', ascending: false)
+      .limit(100));
+
+  static Future<void> adminSetSubscription(String userId, bool active, {int days = 0}) async {
+    await db.rpc('admin_set_subscription', params: {'p_user': userId, 'p_active': active, 'p_days': days});
+  }
+
+  /// Recharge mon profil depuis le serveur.
+  static Future<void> refreshProfile() async {
+    final r = await myProfile();
+    if (r != null) Profile.instance.fromRow(r);
+  }
+
+  // ---------- Chat et annulations ----------
+
+  static Future<List<Map<String, dynamic>>> messages(String rideId) async => List<Map<String, dynamic>>.from(
+      await db.from('messages').select().eq('ride_id', rideId).order('created_at').limit(300));
+
+  static Future<void> sendMessage(String rideId, String body) async {
+    await db.from('messages').insert({'ride_id': rideId, 'body': body});
+  }
+
+  static Future<void> cancelWithReason(String rideId, String reason) async {
+    await db.rpc('cancel_ride_reason', params: {'p_ride': rideId, 'p_reason': reason});
+  }
+
+  static Future<void> driverCancel(String rideId, String reason) async {
+    await db.rpc('driver_cancel_reason', params: {'p_ride': rideId, 'p_reason': reason});
+  }
 }

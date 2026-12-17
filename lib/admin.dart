@@ -30,6 +30,8 @@ class _AdminScreenState extends State<AdminScreen> {
       'commission': TextEditingController(text: _n(t.commission * 100)),
       'confort': TextEditingController(text: _n(t.confortFactor)),
       'moto': TextEditingController(text: _n(t.motoFactor)),
+      'subPrice': TextEditingController(text: _n(t.subscriptionPrice)),
+      'subDays': TextEditingController(text: '${t.subscriptionDays}'),
     };
     _loadCity();
     Backend.loadTariffs().then((_) {
@@ -42,6 +44,8 @@ class _AdminScreenState extends State<AdminScreen> {
         c['commission']!.text = _n(t.commission * 100);
         c['confort']!.text = _n(t.confortFactor);
         c['moto']!.text = _n(t.motoFactor);
+        c['subPrice']!.text = _n(t.subscriptionPrice);
+        c['subDays']!.text = '${t.subscriptionDays}';
       });
     });
   }
@@ -73,6 +77,8 @@ class _AdminScreenState extends State<AdminScreen> {
       t.commission = _p('commission', t.commission * 100) / 100;
       t.confortFactor = _p('confort', t.confortFactor);
       t.motoFactor = _p('moto', t.motoFactor);
+      t.subscriptionPrice = _p('subPrice', t.subscriptionPrice);
+      t.subscriptionDays = _p('subDays', t.subscriptionDays.toDouble()).round();
     });
     setState(() {});
     if (Backend.ready && Backend.user != null) {
@@ -118,6 +124,8 @@ class _AdminScreenState extends State<AdminScreen> {
           _row('commission', tr('commission'), '%'),
           _row('confort', tr('confort_factor'), '×'),
           _row('moto', tr('moto_factor'), '×'),
+          _row('subPrice', tr('sub_price'), 'MAD'),
+          _row('subDays', tr('sub_days'), tr('days')),
           const SizedBox(height: 8),
           KCard(
             goldEdge: true,

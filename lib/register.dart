@@ -31,10 +31,14 @@ class Profile {
   int ridesCount = 0;
   int dailyGoal = 100;
   String? photoPath; // photo de profil sur le serveur
+  DateTime? subscriptionUntil;
+  bool subscriptionOff = false;
   final Map<String, String> photos = {}; // clé de photo -> chemin du fichier (local)
 
   String get firstName => name.trim().isEmpty ? 'KA DRIVE' : name.trim().split(' ').first;
   bool get isDriver => role == Role.driver;
+  bool get subscribed => !subscriptionOff && subscriptionUntil != null && subscriptionUntil!.isAfter(DateTime.now());
+  int get subscriptionDaysLeft => subscriptionUntil == null ? 0 : subscriptionUntil!.difference(DateTime.now()).inDays;
   String get carText => [carModel, carColor].where((x) => x.trim().isNotEmpty).join(' · ');
 
   /// Remplit le profil depuis la ligne du serveur.
@@ -52,6 +56,8 @@ class Profile {
     ratingCount = (r['rating_count'] ?? 0) as int;
     ridesCount = (r['rides_count'] ?? 0) as int;
     dailyGoal = (r['daily_goal'] ?? 100) as int;
+    subscriptionUntil = DateTime.tryParse((r['subscription_until'] ?? '').toString())?.toLocal();
+    subscriptionOff = r['subscription_off'] == true;
     final ph = r['photos'];
     photoPath = ph is Map ? ph['profile_photo'] as String? : null;
   }

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'admin_users.dart';
 import 'backend.dart';
+import 'chat.dart';
 import 'geo.dart';
 import 'real_map.dart';
 import 'safety_actions.dart';
@@ -1074,6 +1075,12 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
                     ]),
                   ]),
                 ),
+                IconButton.filledTonal(
+                  tooltip: tr('message'),
+                  onPressed: () => Navigator.push(
+                      context, MaterialPageRoute(builder: (_) => ChatScreen(rideId: widget.rideId, otherName: name))),
+                  icon: const Icon(Icons.chat_bubble_outline, color: KA.gold),
+                ),
                 if (phone.isNotEmpty)
                   IconButton.filled(
                     tooltip: tr('call'),
@@ -1110,8 +1117,12 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
                 const SizedBox(height: 12),
                 TextButton(
                   onPressed: () async {
+                    final reason = await askCancelReason(context, driver: false);
+                    if (reason == null) return;
                     done = true;
-                    await Backend.cancelRide(widget.rideId);
+                    try {
+                      await Backend.cancelWithReason(widget.rideId, reason);
+                    } catch (_) {}
                     if (context.mounted) Navigator.pop(context);
                   },
                   child: Text(tr('cancel_request'), style: const TextStyle(color: KA.danger)),

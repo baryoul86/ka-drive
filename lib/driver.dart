@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'backend.dart';
+import 'chat.dart';
 import 'drawer.dart';
 import 'geo.dart';
 import 'i18n.dart';
@@ -16,6 +17,7 @@ import 'register.dart';
 import 'ride.dart';
 import 'safety_actions.dart';
 import 'settings.dart';
+import 'subscription.dart';
 import 'tarifs.dart';
 import 'theme.dart';
 
@@ -75,6 +77,7 @@ class _DriverHomeState extends State<DriverHome> {
   List<Map<String, dynamic>> payments = [];
   final Set<String> seen = {};
   bool firstLoad = true;
+  int pollCount = 0;
 
   @override
   void initState() {
@@ -130,6 +133,7 @@ class _DriverHomeState extends State<DriverHome> {
   Future<void> _poll() async {
     if (!Backend.ready) return;
     try {
+      if (pollCount++ % 5 == 0) await Backend.refreshProfile();
       if (!DriverTripScreen.isOpen) {
         final active = await Backend.myActiveDriverRide();
         if (!mounted) return;
@@ -252,6 +256,41 @@ class _DriverHomeState extends State<DriverHome> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(gpsError == 'service_off' ? tr('gps_off') : tr('gps_denied'),
+                        style: const TextStyle(color: KA.black, fontWeight: FontWeight.w700)),
+                  ),
+                  const Icon(Icons.chevron_right, color: KA.black),
+                ]),
+              ),
+            ),
+          ),
+        if (!Profile.instance.subscribed)
+          Material(
+            color: KA.danger,
+            child: InkWell(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionScreen())),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(children: [
+                  const Icon(Icons.lock_clock, color: KA.black),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(tr('sub_banner_off'), style: const TextStyle(color: KA.black, fontWeight: FontWeight.w800))),
+                  const Icon(Icons.chevron_right, color: KA.black),
+                ]),
+              ),
+            ),
+          )
+        else if (Profile.instance.subscriptionDaysLeft <= 3)
+          Material(
+            color: const Color(0xFFF7D9B0),
+            child: InkWell(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionScreen())),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(children: [
+                  const Icon(Icons.schedule, color: KA.black),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text('${tr('sub_banner_soon')} ${dmy(Profile.instance.subscriptionUntil!)}',
                         style: const TextStyle(color: KA.black, fontWeight: FontWeight.w700)),
                   ),
                   const Icon(Icons.chevron_right, color: KA.black),
@@ -704,6 +743,21 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
     if (mounted) setState(() => busy = false);
   }
 
+  Future<void> _cancel() async {
+    final reason = await askCancelReason(context, driver: true);
+    if (reason == null) return;
+    setState(() => busy = true);
+    try {
+      await Backend.driverCancel(widget.rideId, reason);
+      finished = true;
+      if (mounted) Navigator.pop(context);
+      return;
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('error')} : $e')));
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
   Future<void> _close() async {
     if (stars > 0) {
       try {
@@ -790,6 +844,13 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                           maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: KA.muted)),
                     ]),
                   ),
+                  if (status != 'completed')
+                    IconButton.filledTonal(
+                      tooltip: tr('message'),
+                      onPressed: () => Navigator.push(
+                          context, MaterialPageRoute(builder: (_) => ChatScreen(rideId: widget.rideId, otherName: name))),
+                      icon: const Icon(Icons.chat_bubble_outline, color: KA.gold),
+                    ),
                   if (phone.isNotEmpty && status != 'completed')
                     IconButton.filled(
                       tooltip: tr('call'),
@@ -809,7 +870,7 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                   const Center(child: CircularProgressIndicator(color: KA.gold))
                 else if (status == 'accepted') ...[
                   GoldButton(label: tr('start_trip'), onPressed: () => _set('in_progress')),
-                  TextButton(onPressed: () => _set('cancelled'), child: Text(tr('driver_cancel'), style: const TextStyle(color: KA.danger))),
+                  TextButton(onPressed: _cancel, child: Text(tr('driver_cancel'), style: const TextStyle(color: KA.danger))),
                 ] else if (status == 'in_progress')
                   GoldButton(label: tr('end_trip'), onPressed: () => _set('completed'))
                 else if (status == 'completed') ...[
@@ -932,28 +993,31 @@ class PerformanceTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        KCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              const Icon(Icons.account_balance_wallet_outlined, color: KA.gold),
+        InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionScreen())),
+          child: KCard(
+            goldEdge: true,
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              Icon(p.subscribed ? Icons.verified : Icons.lock_clock, color: p.subscribed ? const Color(0xFF6FCF97) : KA.danger),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(mad(balance), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: balance < 0 ? KA.danger : KA.goldLight)),
-                  Text(tr('wallet_balance'), style: const TextStyle(color: KA.muted)),
+                  Text(tr('my_subscription'), style: const TextStyle(color: KA.muted)),
+                  Text(
+                    p.subscribed ? '${tr('sub_until')} ${dmy(p.subscriptionUntil!)}' : tr('sub_inactive'),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.subscribed ? KA.text : KA.danger),
+                  ),
                 ]),
               ),
               FilledButton(
-                onPressed: () => _howToPay(context),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionScreen())),
                 style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2A2A2A), foregroundColor: KA.text),
                 child: Text(tr('top_up')),
               ),
             ]),
-            const SizedBox(height: 8),
-            Text('${tr('commissions_total')} : ${mad(commissions)} · ${tr('paid_total')} : ${mad(paid)}',
-                style: const TextStyle(color: KA.muted, fontSize: 12)),
-          ]),
+          ),
         ),
         const SizedBox(height: 12),
         KCard(
