@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'admin.dart';
 import 'admin_users.dart';
 import 'backend.dart';
 import 'geo.dart';
@@ -188,6 +189,19 @@ class SettingsScreen extends StatelessWidget {
               if (driver)
                 Text('${tr('commission')} : ${(t.commission * 100).round()} %',
                     style: const TextStyle(fontSize: 12, color: KA.muted, height: 1.5)),
+              Text('${tr('sub_price')} : ${mad(t.subscriptionPrice)} / ${t.subscriptionDays} ${tr('days')}',
+                  style: const TextStyle(fontSize: 12, color: KA.muted, height: 1.5)),
+              if (Backend.isAdminCached) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: GoldButton(
+                    label: tr('edit_fares'),
+                    icon: Icons.edit,
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminScreen())),
+                  ),
+                ),
+              ],
             ]),
           ),
           if (Backend.isAdminCached) ...[
