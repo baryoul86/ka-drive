@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'admin.dart';
 import 'backend.dart';
+import 'badges.dart';
 import 'i18n.dart';
 import 'register.dart';
 import 'subscription.dart';
@@ -219,6 +220,7 @@ class UserTile extends StatelessWidget {
               Text('${user['phone'] ?? ''} · ${user['city'] ?? ''}', style: const TextStyle(fontSize: 12, color: KA.muted)),
               Text(driver ? '${tr('f_driver')} · ${user['car_model'] ?? ''} ${user['plate'] ?? ''}' : tr('f_passenger'),
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: KA.muted)),
+              if (driver) Padding(padding: const EdgeInsets.only(top: 4), child: LevelBadge(rides: (user['rides_count'] ?? 0) as int, size: 11)),
             ]),
           ),
           if (driver || status == 'blocked')

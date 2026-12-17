@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'admin_users.dart';
 import 'backend.dart';
+import 'badges.dart';
 import 'chat.dart';
 import 'geo.dart';
 import 'real_map.dart';
@@ -870,6 +871,7 @@ class _SearchingScreenState extends State<SearchingScreen> {
                 const Icon(Icons.star, color: KA.gold, size: 16),
                 Text(ratingText(o['driver_rating']), style: const TextStyle(fontWeight: FontWeight.w700)),
                 Text('${o['driver_rides'] ?? 0} ${tr('rides_word')}', style: const TextStyle(color: KA.muted)),
+                LevelBadge(rides: (o['driver_rides'] ?? 0) as int),
               ]),
               const SizedBox(height: 2),
               Row(children: [
@@ -1097,6 +1099,8 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
                       Text(' ${ratingText(contact?['rating'])} · ${contact?['rides'] ?? 0} ${tr('rides_word')}',
                           style: const TextStyle(fontSize: 12, color: KA.muted)),
                     ]),
+                    const SizedBox(height: 4),
+                    LevelBadge(rides: (contact?['rides'] ?? 0) as int, size: 11),
                   ]),
                 ),
                 IconButton.filledTonal(

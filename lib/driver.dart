@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'badges.dart';
 import 'backend.dart';
 import 'chat.dart';
 import 'drawer.dart';
@@ -1023,6 +1024,8 @@ class PerformanceTab extends StatelessWidget {
             ),
           ]),
         ),
+        const SizedBox(height: 14),
+        LevelCard(rides: p.ridesCount),
         const SizedBox(height: 14),
         InkWell(
           borderRadius: BorderRadius.circular(18),

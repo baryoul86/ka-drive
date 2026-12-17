@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'admin_users.dart';
 import 'backend.dart';
+import 'badges.dart';
 import 'i18n.dart';
 import 'main.dart';
 import 'prefs.dart';
@@ -55,6 +56,10 @@ class KaDrawer extends StatelessWidget {
                       const SizedBox(width: 6),
                       Text('${ratingText(p.rating)} (${p.ratingCount})', style: const TextStyle(color: KA.muted)),
                     ]),
+                    if (p.isDriver) ...[
+                      const SizedBox(height: 6),
+                      LevelBadge(rides: p.ridesCount),
+                    ],
                   ]),
                 ),
                 if (p.isDriver) const Icon(Icons.chevron_right, color: KA.muted),
