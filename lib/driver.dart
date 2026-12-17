@@ -65,7 +65,7 @@ class DriverHome extends StatefulWidget {
 class _DriverHomeState extends State<DriverHome> {
   static const maxKm = 25.0; // rayon des demandes affichées
   int tab = 0;
-  bool online = true;
+  bool online = false; // au démarrage le chauffeur est hors ligne
   LatLng? me;
   double heading = 0;
   String? gpsError;
@@ -310,10 +310,33 @@ class _DriverHomeState extends State<DriverHome> {
           ),
         if (!online)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 60, horizontal: 24),
+            padding: const EdgeInsets.fromLTRB(24, 50, 24, 24),
             child: Column(children: [
-              const Icon(Icons.power_settings_new, color: KA.muted, size: 48),
-              const SizedBox(height: 12),
+              Text('${tr('hello')} ${Profile.instance.firstName}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text(tr('offline_text'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted, height: 1.5)),
+              const SizedBox(height: 36),
+              // Grand bouton rond pour commencer à travailler
+              GestureDetector(
+                onTap: _toggleOnline,
+                child: Container(
+                  width: 210,
+                  height: 210,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: KA.goldGradient,
+                    boxShadow: [BoxShadow(color: KA.gold.withOpacity(0.35), blurRadius: 40, spreadRadius: 6)],
+                  ),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    const Icon(Icons.power_settings_new, color: KA.black, size: 64),
+                    const SizedBox(height: 8),
+                    Text(tr('start_working'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: KA.black, fontSize: 18, fontWeight: FontWeight.w900)),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 28),
               Text(tr('go_online'), textAlign: TextAlign.center, style: const TextStyle(color: KA.muted)),
             ]),
           )
