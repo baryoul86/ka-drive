@@ -44,9 +44,8 @@ jobs:
           path: KA-DRIVE.apk
 
       - name: Publier le lien de téléchargement
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: KA DRIVE (démo)
-          make_latest: true
-          files: KA-DRIVE.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "KA DRIVE (démo)" --notes "Version de test"
+          gh release upload latest KA-DRIVE.apk --clobber
