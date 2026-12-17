@@ -14,6 +14,7 @@ import 'prefs.dart';
 import 'real_map.dart';
 import 'register.dart';
 import 'ride.dart';
+import 'safety_actions.dart';
 import 'settings.dart';
 import 'tarifs.dart';
 import 'theme.dart';
@@ -746,6 +747,20 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                     carHeading: heading,
                   ),
                 ),
+                if (status != 'completed')
+                  Positioned(
+                    left: 16,
+                    bottom: 16,
+                    child: SosButton(
+                      tripInfo: () => tripText(
+                        driver: Profile.instance.name,
+                        car: Profile.instance.carText,
+                        plate: Profile.instance.plate,
+                        to: (r['to_label'] ?? '').toString(),
+                        where: me,
+                      ),
+                    ),
+                  ),
                 if (status != 'completed')
                   Positioned(
                     right: 16,

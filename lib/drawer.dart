@@ -9,6 +9,7 @@ import 'main.dart';
 import 'prefs.dart';
 import 'register.dart';
 import 'ride.dart';
+import 'safety_actions.dart';
 import 'settings.dart';
 import 'theme.dart';
 
@@ -120,6 +121,23 @@ class SafetyScreen extends StatelessWidget {
         KCard(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           child: Column(children: [call(tr('police'), '19'), call(tr('gendarmerie'), '177'), call(tr('ambulance'), '15')]),
+        ),
+        const SizedBox(height: 12),
+        KCard(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: StatefulBuilder(
+            builder: (context, setLocal) => ListTile(
+              leading: const Icon(Icons.contact_phone, color: KA.gold),
+              title: Text(tr('sos_contact')),
+              subtitle: Text(Prefs.sosPhone.isEmpty ? tr('sos_set_contact') : '${Prefs.sosName} · ${Prefs.sosPhone}',
+                  style: const TextStyle(color: KA.muted)),
+              trailing: const Icon(Icons.edit, color: KA.muted),
+              onTap: () async {
+                await editSosContact(context);
+                setLocal(() {});
+              },
+            ),
+          ),
         ),
         const SizedBox(height: 12),
         KCard(child: Text(tr('safety_tips'), style: const TextStyle(height: 1.6))),

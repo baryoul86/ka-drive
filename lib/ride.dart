@@ -9,6 +9,7 @@ import 'admin_users.dart';
 import 'backend.dart';
 import 'geo.dart';
 import 'real_map.dart';
+import 'safety_actions.dart';
 import 'drawer.dart';
 import 'prefs.dart';
 
@@ -930,6 +931,14 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
     posSub = positionStream().listen(_myPosition, onError: (_) {});
   }
 
+  String _tripInfo() => tripText(
+        driver: (contact?['name'] ?? '').toString(),
+        car: [contact?['car_model'], contact?['car_color']].where((x) => x != null && '$x'.trim().isNotEmpty).join(' '),
+        plate: (contact?['plate'] ?? '').toString(),
+        to: (ride?['to_label'] ?? '').toString(),
+        where: myPos ?? car,
+      );
+
   void _myPosition(LatLng p) {
     if (!mounted) return;
     setState(() => myPos = p);
@@ -1002,6 +1011,22 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
             car: car,
             carHeading: Backend.lastDriverHeading,
           ),
+        ),
+        Positioned(
+          left: 16,
+          bottom: 330,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SosButton(tripInfo: _tripInfo),
+            const SizedBox(height: 10),
+            FloatingActionButton.small(
+              heroTag: 'share',
+              backgroundColor: KA.black,
+              foregroundColor: KA.gold,
+              tooltip: tr('share'),
+              onPressed: () => shareTrip(_tripInfo()),
+              child: const Icon(Icons.share),
+            ),
+          ]),
         ),
         Positioned(
           right: 16,

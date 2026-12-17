@@ -9,6 +9,8 @@ class Prefs {
   static String navigator = 'google'; // 'google' ou 'waze'
   static bool autoAccept = false; // passager : accepter automatiquement l'offre à son prix
   static bool passengerMode = false; // chauffeur qui utilise l'appli en passager
+  static String sosName = ''; // contact d'urgence
+  static String sosPhone = '';
 
   static Future<void> load() async {
     try {
@@ -19,6 +21,8 @@ class Prefs {
       navigator = _p!.getString('navigator') ?? 'google';
       autoAccept = _p!.getBool('autoAccept') ?? false;
       passengerMode = _p!.getBool('passengerMode') ?? false;
+      sosName = _p!.getString('sosName') ?? '';
+      sosPhone = _p!.getString('sosPhone') ?? '';
       appLang.addListener(() => _p?.setString('lang', appLang.value));
     } catch (_) {}
   }
@@ -28,5 +32,7 @@ class Prefs {
     _p?.setString('navigator', navigator);
     _p?.setBool('autoAccept', autoAccept);
     _p?.setBool('passengerMode', passengerMode);
+    _p?.setString('sosName', sosName);
+    _p?.setString('sosPhone', sosPhone);
   }
 }
