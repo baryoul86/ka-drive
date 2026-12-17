@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'real_map.dart';
 import 'tarifs.dart';
 
 /// Configuration Supabase passée à la compilation :
@@ -104,7 +105,7 @@ class Backend {
   }
 
   /// Position du chauffeur (en ligne / hors ligne).
-  static Future<void> updateDriverLocation(double lat, double lng, bool online) async {
+  static Future<void> updateDriverLocation(double lat, double lng, bool online, {double? heading}) async {
     final u = user;
     if (u == null) return;
     await db.from('driver_locations').upsert({
@@ -112,6 +113,7 @@ class Backend {
       'lat': lat,
       'lng': lng,
       'online': online,
+      if (heading != null) 'heading': heading,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     });
   }
@@ -221,9 +223,12 @@ class Backend {
     return r == null ? null : Map<String, dynamic>.from(r as Map);
   }
 
+  static double lastDriverHeading = 0;
+
   static Future<LatLng?> driverPosition(String driverId) async {
-    final r = await db.from('driver_locations').select('lat,lng').eq('driver_id', driverId).maybeSingle();
+    final r = await db.from('driver_locations').select('lat,lng,heading').eq('driver_id', driverId).maybeSingle();
     if (r == null) return null;
+    lastDriverHeading = ((r['heading'] ?? 0) as num).toDouble();
     return LatLng((r['lat'] as num).toDouble(), (r['lng'] as num).toDouble());
   }
 
@@ -331,10 +336,13 @@ class Backend {
     await db.rpc('rate_ride', params: {'p_ride': rideId, 'p_stars': stars, 'p_tags': tags, 'p_comment': comment});
   }
 
-  static Future<List<LatLng>> nearbyDrivers(LatLng p, String category) async {
+  static Future<List<NearCar>> nearbyDrivers(LatLng p, String category) async {
     try {
       final rows = await db.rpc('nearby_drivers', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_category': category});
-      return [for (final r in rows as List) LatLng((r['lat'] as num).toDouble(), (r['lng'] as num).toDouble())];
+      return [
+        for (final r in rows as List)
+          NearCar(LatLng((r['lat'] as num).toDouble(), (r['lng'] as num).toDouble()), ((r['heading'] ?? 0) as num).toDouble())
+      ];
     } catch (_) {
       return [];
     }

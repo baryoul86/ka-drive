@@ -22,6 +22,14 @@ const apkLink = 'https://github.com/baryoul86/ka-drive/releases/latest/download/
 
 LatLng _pt(Map<String, dynamic> r, String p) => LatLng((r['${p}_lat'] as num).toDouble(), (r['${p}_lng'] as num).toDouble());
 
+/// Direction (0–360°) entre deux positions, ou null si on n'a presque pas bougé.
+double? headingBetween(LatLng? a, LatLng b) {
+  if (a == null) return null;
+  const dist = Distance();
+  if (dist.as(LengthUnit.Meter, a, b) < 5) return null;
+  return (dist.bearing(a, b) + 360) % 360;
+}
+
 String agoText(String? iso) {
   final d = DateTime.tryParse(iso ?? '');
   if (d == null) return '';
@@ -56,6 +64,7 @@ class _DriverHomeState extends State<DriverHome> {
   int tab = 0;
   bool online = true;
   LatLng? me;
+  double heading = 0;
   String? gpsError;
   StreamSubscription<LatLng>? posSub;
   Timer? timer;
@@ -99,7 +108,11 @@ class _DriverHomeState extends State<DriverHome> {
       posSub?.cancel();
       posSub = positionStream().listen((p) {
         if (!mounted) return;
-        setState(() => me = p);
+        final h = headingBetween(me, p);
+        setState(() {
+          if (h != null) heading = h;
+          me = p;
+        });
         _push();
       }, onError: (_) {});
     } catch (_) {
@@ -110,7 +123,7 @@ class _DriverHomeState extends State<DriverHome> {
   void _push() {
     final p = me;
     if (p == null || !Backend.ready) return;
-    Backend.updateDriverLocation(p.latitude, p.longitude, online).catchError((_) {});
+    Backend.updateDriverLocation(p.latitude, p.longitude, online, heading: heading).catchError((_) {});
   }
 
   Future<void> _poll() async {
@@ -622,6 +635,7 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
   Map<String, dynamic>? ride;
   Map<String, dynamic>? contact;
   LatLng? me;
+  double heading = 0;
   StreamSubscription<LatLng>? posSub;
   Timer? timer;
   bool busy = false;
@@ -639,8 +653,12 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
     }).catchError((_) {});
     posSub = positionStream().listen((p) {
       if (!mounted) return;
-      setState(() => me = p);
-      Backend.updateDriverLocation(p.latitude, p.longitude, true).catchError((_) {});
+      final h = headingBetween(me, p);
+      setState(() {
+        if (h != null) heading = h;
+        me = p;
+      });
+      Backend.updateDriverLocation(p.latitude, p.longitude, true, heading: heading).catchError((_) {});
     }, onError: (_) {});
   }
 
@@ -725,6 +743,7 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                     pickup: status == 'accepted' ? pickup : null,
                     destination: status == 'accepted' ? null : dest,
                     car: me,
+                    carHeading: heading,
                   ),
                 ),
                 if (status != 'completed')

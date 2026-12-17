@@ -44,7 +44,7 @@ class _PriceScreenState extends State<PriceScreen> {
   bool routing = false;
   List<Place> results = [];
   List<Map<String, dynamic>> recent = [];
-  List<LatLng> cars = [];
+  List<NearCar> cars = [];
   Timer? carsTimer;
   String category = 'course';
   int? offer;
@@ -1000,6 +1000,7 @@ class _PassengerRideScreenState extends State<PassengerRideScreen> {
             pickup: onTrip ? null : pickup,
             destination: dest,
             car: car,
+            carHeading: Backend.lastDriverHeading,
           ),
         ),
         Positioned(

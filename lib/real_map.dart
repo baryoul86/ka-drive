@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -5,6 +7,59 @@ import 'package:latlong2/latlong.dart';
 import 'geo.dart';
 import 'i18n.dart';
 import 'theme.dart';
+
+/// Voiture proche affichée sur la carte (position + direction en degrés).
+class NearCar {
+  final LatLng point;
+  final double heading;
+  const NearCar(this.point, this.heading);
+}
+
+/// Voiture vue de dessus, dessinée (blanche ou dorée).
+class TopCar extends StatelessWidget {
+  final double heading; // degrés, 0 = nord
+  final Color body;
+  const TopCar({super.key, this.heading = 0, this.body = Colors.white});
+  @override
+  Widget build(BuildContext context) => Transform.rotate(
+        angle: heading * math.pi / 180,
+        child: CustomPaint(size: const Size(22, 44), painter: _CarPainter(body)),
+      );
+}
+
+class _CarPainter extends CustomPainter {
+  final Color body;
+  _CarPainter(this.body);
+  @override
+  void paint(Canvas canvas, Size s) {
+    final w = s.width, h = s.height;
+    final shadow = Paint()
+      ..color = const Color(0x55000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(1, 2, w - 2, h - 2), const Radius.circular(8)), shadow);
+    final bodyR = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, w, h), const Radius.circular(8));
+    canvas.drawRRect(bodyR, Paint()..color = body);
+    canvas.drawRRect(bodyR, Paint()
+      ..color = const Color(0xFF555555)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1);
+    final glass = Paint()..color = const Color(0xFF2B3440);
+    // pare-brise (avant = haut)
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(3, h * 0.22, w - 6, h * 0.17), const Radius.circular(3)), glass);
+    // lunette arrière
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(3.5, h * 0.72, w - 7, h * 0.12), const Radius.circular(3)), glass);
+    // toit
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(3.5, h * 0.40, w - 7, h * 0.31), const Radius.circular(3)),
+        Paint()..color = Color.lerp(body, Colors.black, 0.08)!);
+    // phares
+    final light = Paint()..color = const Color(0xFFFFF3B0);
+    canvas.drawCircle(Offset(4.5, 2.5), 1.6, light);
+    canvas.drawCircle(Offset(w - 4.5, 2.5), 1.6, light);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CarPainter old) => old.body != body;
+}
 
 /// Carte réelle OpenStreetMap (claire, comme un GPS classique).
 class KaMap extends StatelessWidget {
@@ -17,7 +72,8 @@ class KaMap extends StatelessWidget {
   final LatLng? destination;
   final LatLng? car; // taxi
   final List<LatLng> route;
-  final List<LatLng> cars; // voitures en ligne à proximité
+  final List<NearCar> cars; // voitures en ligne à proximité
+  final double carHeading; // direction du taxi suivi
   final void Function(LatLng)? onTap;
   final void Function(LatLng center, bool gesture)? onMoved;
 
@@ -33,6 +89,7 @@ class KaMap extends StatelessWidget {
     this.car,
     this.route = const [],
     this.cars = const [],
+    this.carHeading = 0,
     this.onTap,
     this.onMoved,
   });
@@ -59,19 +116,7 @@ class KaMap extends StatelessWidget {
           ]),
         MarkerLayer(markers: [
           for (final c in cars)
-            Marker(
-              point: c,
-              width: 34,
-              height: 34,
-              child: Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                  border: Border.all(color: KA.black, width: 2),
-                ),
-                child: const Icon(Icons.local_taxi, color: KA.black, size: 20),
-              ),
-            ),
+            Marker(point: c.point, width: 46, height: 46, child: Center(child: TopCar(heading: c.heading))),
           if (pickup != null)
             Marker(
               point: pickup!,
@@ -125,17 +170,9 @@ class KaMap extends StatelessWidget {
           if (car != null)
             Marker(
               point: car!,
-              width: 50,
-              height: 50,
-              child: Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: KA.black,
-                  border: Border.all(color: KA.gold, width: 3),
-                  boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8)],
-                ),
-                child: const Icon(Icons.local_taxi, color: KA.goldLight, size: 28),
-              ),
+              width: 56,
+              height: 56,
+              child: Center(child: Transform.scale(scale: 1.25, child: TopCar(heading: carHeading, body: KA.goldLight))),
             ),
         ]),
         const RichAttributionWidget(attributions: [TextSourceAttribution('© OpenStreetMap')]),
