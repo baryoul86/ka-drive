@@ -162,7 +162,8 @@ class _PriceScreenState extends State<PriceScreen> {
     });
     final r = await route(from!, p);
     final name = label ?? await placeName(p);
-    if (!mounted) return;
+    // L'utilisateur est revenu en arrière ou a choisi une autre destination entre-temps.
+    if (!mounted || dest != p) return;
     setState(() {
       info = r;
       destLabel = name;
@@ -240,7 +241,7 @@ class _PriceScreenState extends State<PriceScreen> {
             center: me!,
             me: me,
             destination: dest,
-            route: info?.points ?? const [],
+            route: dest == null ? const [] : (info?.points ?? const []),
             pickup: dest == null ? null : from,
             cars: dest == null ? cars : const [],
             onTap: dest == null ? null : (p) => _setDest(p),
