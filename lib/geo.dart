@@ -90,65 +90,202 @@ class Place {
   const Place(this.label, this.point, [this.subtitle = '']);
 }
 
-/// Recherche « comme Google » pendant la frappe (Photon / OpenStreetMap), limitée au Maroc.
-Future<List<Place>> autocompletePlaces(String q, {LatLng? near, String lang = 'fr'}) async {
-  if (q.trim().length < 2) return [];
+/// Mots que les gens tapent → mots que la carte connaît (FR / AR / darija / EN).
+const _synonyms = <String, String>{
+  'centre commercial': 'mall',
+  'centre-commercial': 'mall',
+  'cc ': 'mall ',
+  'mol ': 'mall ',
+  'مول': 'mall',
+  'المركز التجاري': 'mall',
+  'gare routiere': 'gare routière',
+  'gare ': 'gare ',
+  'محطة القطار': 'gare',
+  'aeroport': 'aéroport',
+  'airport': 'aéroport',
+  'مطار': 'aéroport',
+  'hopital': 'hôpital',
+  'مستشفى': 'hôpital',
+  'fac ': 'faculté ',
+  'universite': 'université',
+  'جامعة': 'université',
+  'medina': 'médina',
+  'المدينة القديمة': 'médina',
+};
+
+/// Centres commerciaux connus : le nom tapé → le vrai nom sur la carte.
+const _knownNames = <String, String>{
+  'agdal mall': 'Arribat Center',
+  'mall agdal': 'Arribat Center',
+  'centre agdal': 'Arribat Center',
+  'arribat': 'Arribat Center',
+  'rabat mall': 'Arribat Center',
+  'mega mall': 'Mega Mall Rabat',
+  'morocco mall': 'Morocco Mall',
+  'anfa place': 'Anfa Place',
+  'marina shopping': 'Marina Shopping Center',
+  'tachfine': 'Tachfine Center',
+  'socco alto': 'Socco Alto',
+  'menara mall': 'Menara Mall',
+  'carre eden': 'Carré Eden',
+  'borj fez': 'Borj Fez',
+  'rabat ville': 'Gare de Rabat-Ville',
+  'casa port': 'Gare de Casa-Port',
+  'casa voyageurs': 'Gare de Casa-Voyageurs',
+};
+
+String _norm(String s) {
+  const from = 'àâäáãéèêëíìîïóòôöúùûüçÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ';
+  const to = 'aaaaaeeeeiiiioooouuuucAAAEEEEIIOOUUUC';
+  final b = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    final i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i].toLowerCase() : ch);
+  }
+  return b.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// Les versions de la recherche à envoyer à la carte.
+List<String> _variants(String q) {
+  final raw = q.trim();
+  final n = _norm(raw);
+  final out = <String>{raw};
+  var syn = ' $n ';
+  _synonyms.forEach((k, v) => syn = syn.replaceAll(k, v));
+  syn = syn.trim();
+  if (syn != n) out.add(syn);
+  _knownNames.forEach((k, v) {
+    if (n.contains(k) || (k.length > 5 && k.startsWith(n) && n.length >= 5)) out.add(v);
+  });
+  // « Agdal Rabat », « centre Agdal » : on garde aussi le lieu sans le mot générique
+  final stripped = syn.replaceAll(RegExp(r'\b(mall|centre|center|quartier|hay|rue|avenue|av)\b'), '').trim();
+  if (stripped.length >= 3 && stripped != syn) out.add(stripped);
+  return out.take(4).toList();
+}
+
+/// Villes : « Rabat », « Rabat centre », « centre ville Casa » → le centre de la ville.
+List<Place> _cityMatches(String q) {
+  final n = _norm(q).replaceAll(RegExp(r'\b(centre|center|ville|centre-ville|downtown|وسط|المدينة)\b'), '').trim();
+  if (n.length < 2) return [];
+  final alias = {'casa': 'casablanca', 'fes': 'fes', 'fez': 'fes', 'tanger': 'tanger', 'tangier': 'tanger'};
+  final key = alias[n] ?? n;
+  final out = <Place>[];
+  moroccoCities.forEach((name, p) {
+    final c = _norm(name);
+    if (c == key || (key.length >= 3 && c.startsWith(key))) {
+      out.add(Place('$name centre', p, '$name · centre-ville'));
+    }
+  });
+  return out;
+}
+
+Future<List<Place>> _photon(String q, LatLng? near, String lang) async {
   try {
     final params = {
-      'q': q.trim(),
-      'limit': '8',
+      'q': q,
+      'limit': '10',
       'lang': ['fr', 'en', 'de', 'it'].contains(lang) ? lang : 'fr',
       'bbox': '-17.2,20.7,-0.9,36.0',
       if (near != null) 'lat': '${near.latitude}',
       if (near != null) 'lon': '${near.longitude}',
+      if (near != null) 'location_bias_scale': '0.3',
     };
     final r = await http
         .get(Uri.https('photon.komoot.io', '/api/', params), headers: {'User-Agent': userAgent})
-        .timeout(const Duration(seconds: 8));
-    if (r.statusCode == 200) {
-      final feats = (jsonDecode(r.body)['features'] ?? []) as List;
-      final out = <Place>[];
-      final seen = <String>{};
-      for (final f in feats) {
-        final p = (f['properties'] ?? {}) as Map;
-        final c = (f['geometry']['coordinates'] as List);
-        final street = [p['street'], p['housenumber']].where((x) => x != null).join(' ');
-        final name = (p['name'] ?? (street.isNotEmpty ? street : null) ?? p['city'] ?? '').toString();
-        if (name.isEmpty) continue;
-        final sub = [
-          if (p['name'] != null && street.isNotEmpty) street,
-          p['district'] ?? p['locality'],
-          p['city'] ?? p['county'],
-        ].where((x) => x != null && x.toString().isNotEmpty && x.toString() != name).join(', ');
-        if (!seen.add('$name|$sub')) continue;
-        out.add(Place(name, LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()), sub));
-      }
-      if (out.isNotEmpty) return out;
+        .timeout(const Duration(seconds: 7));
+    if (r.statusCode != 200) return [];
+    final out = <Place>[];
+    for (final f in (jsonDecode(r.body)['features'] ?? []) as List) {
+      final p = (f['properties'] ?? {}) as Map;
+      if (p['countrycode'] != null && p['countrycode'].toString().toUpperCase() != 'MA') continue;
+      final c = (f['geometry']['coordinates'] as List);
+      final street = [p['street'], p['housenumber']].where((x) => x != null).join(' ');
+      final name = (p['name'] ?? (street.isNotEmpty ? street : null) ?? p['city'] ?? '').toString();
+      if (name.isEmpty) continue;
+      final sub = [
+        if (p['name'] != null && street.isNotEmpty) street,
+        p['district'] ?? p['locality'],
+        p['city'] ?? p['county'],
+      ].where((x) => x != null && x.toString().isNotEmpty && x.toString() != name).join(', ');
+      out.add(Place(name, LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()), sub));
     }
-  } catch (_) {}
-  return searchPlaces(q, near: near);
+    return out;
+  } catch (_) {
+    return [];
+  }
 }
 
-/// Recherche d'adresse au Maroc (OpenStreetMap / Nominatim).
-Future<List<Place>> searchPlaces(String q, {LatLng? near}) async {
-  if (q.trim().length < 3) return [];
-  final params = {
-    'q': q,
-    'format': 'jsonv2',
-    'countrycodes': 'ma',
-    'limit': '6',
-    if (near != null) 'viewbox': '${near.longitude - 0.4},${near.latitude + 0.4},${near.longitude + 0.4},${near.latitude - 0.4}',
-  };
-  final r = await http.get(Uri.https('nominatim.openstreetmap.org', '/search', params), headers: {'User-Agent': userAgent});
-  if (r.statusCode != 200) return [];
-  final list = jsonDecode(r.body) as List;
-  return list
-      .map((e) => Place(
-            (e['display_name'] as String).split(',').take(3).join(','),
-            LatLng(double.parse(e['lat'] as String), double.parse(e['lon'] as String)),
-          ))
-      .toList();
+Future<List<Place>> _nominatim(String q, LatLng? near) async {
+  try {
+    final params = {
+      'q': q,
+      'format': 'jsonv2',
+      'countrycodes': 'ma',
+      'limit': '8',
+      'addressdetails': '1',
+      'accept-language': 'fr',
+      if (near != null) 'viewbox': '${near.longitude - 0.5},${near.latitude + 0.5},${near.longitude + 0.5},${near.latitude - 0.5}',
+    };
+    final r = await http
+        .get(Uri.https('nominatim.openstreetmap.org', '/search', params), headers: {'User-Agent': userAgent})
+        .timeout(const Duration(seconds: 7));
+    if (r.statusCode != 200) return [];
+    return (jsonDecode(r.body) as List).map((e) {
+      final a = (e['address'] ?? {}) as Map;
+      final parts = (e['display_name'] as String).split(',').map((s) => s.trim()).toList();
+      final name = (e['name'] as String?)?.isNotEmpty == true ? e['name'] as String : parts.first;
+      final sub = [a['suburb'] ?? a['neighbourhood'] ?? a['road'], a['city'] ?? a['town'] ?? a['village']]
+          .where((x) => x != null && x.toString() != name)
+          .join(', ');
+      return Place(name, LatLng(double.parse(e['lat'] as String), double.parse(e['lon'] as String)), sub);
+    }).toList();
+  } catch (_) {
+    return [];
+  }
 }
+
+/// Recherche « comme Google » pendant la frappe : villes, plusieurs versions de la
+/// recherche, deux sources de carte, résultats proches de l'utilisateur en premier.
+Future<List<Place>> autocompletePlaces(String q, {LatLng? near, String lang = 'fr'}) async {
+  if (q.trim().length < 2) return [];
+  final vs = _variants(q);
+  final futures = <Future<List<Place>>>[
+    for (final v in vs) _photon(v, near, lang),
+    if (q.trim().length >= 3) _nominatim(vs.length > 1 ? vs[1] : vs.first, near),
+    if (q.trim().length >= 3 && vs.length > 1) _nominatim(vs.first, near),
+  ];
+  final lists = await Future.wait(futures);
+  final all = <Place>[..._cityMatches(q)];
+  for (final l in lists) {
+    all.addAll(l);
+  }
+  // doublons : même nom à moins de 300 m
+  const d = Distance();
+  final out = <Place>[];
+  for (final p in all) {
+    final dup = out.any((o) =>
+        _norm(o.label) == _norm(p.label) && d.as(LengthUnit.Meter, o.point, p.point) < 300);
+    if (!dup) out.add(p);
+  }
+  final nq = _norm(q);
+  double score(Place p) {
+    final nl = _norm(p.label);
+    var s = 0.0;
+    if (nl.startsWith(nq)) s -= 30;
+    else if (nl.contains(nq)) s -= 15;
+    for (final w in nq.split(' ').where((w) => w.length >= 3)) {
+      if (nl.contains(w) || _norm(p.subtitle).contains(w)) s -= 6;
+    }
+    if (near != null) s += d.as(LengthUnit.Kilometer, near, p.point).clamp(0, 400) / 8;
+    return s;
+  }
+  final cities = out.where((p) => p.subtitle.endsWith('centre-ville')).toList();
+  final rest = out.where((p) => !cities.contains(p)).toList()..sort((a, b) => score(a).compareTo(score(b)));
+  return [...cities, ...rest].take(10).toList();
+}
+
+/// Recherche d'adresse au Maroc (utilisée aussi quand on appuie sur « Rechercher »).
+Future<List<Place>> searchPlaces(String q, {LatLng? near}) => autocompletePlaces(q, near: near);
 
 class PlaceInfo {
   final String label;
