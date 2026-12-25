@@ -1,0 +1,6 @@
+{
+  "buildCommand": "echo site",
+  "installCommand": "echo skip",
+  "outputDirectory": "docs",
+  "framework": null
+}
